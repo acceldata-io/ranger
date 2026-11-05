@@ -766,6 +766,11 @@
                         <exclude>mkdocs/docs/assets/**</exclude>
                         <exclude>mkdocs/requirements.txt</exclude>
                         <!-- ranger-yunikorn-agent: container/deploy tooling, not source artifacts -->
+                        <!-- ranger-airflow-authz-agent: docs, conf templates and agent notes, not source artifacts -->
+                        <exclude>**/ranger-airflow-authz-agent/docs/**</exclude>
+                        <exclude>**/ranger-airflow-authz-agent/conf/**</exclude>
+                        <exclude>**/ranger-airflow-authz-agent/.gitignore</exclude>
+                        <exclude>**/CLAUDE.md</exclude>
                         <exclude>**/ranger-yunikorn-agent/Dockerfile</exclude>
                         <exclude>**/ranger-yunikorn-agent/Makefile</exclude>
                         <exclude>**/ranger-yunikorn-agent/README.md</exclude>
@@ -1019,6 +1024,7 @@
                 <module>kms</module>
                 <module>knox-agent</module>
                 <module>pdp</module>
+                <module>plugin-airflow</module>
                 <module>plugin-atlas</module>
                 <module>plugin-kafka</module>
                 <module>plugin-kms</module>
@@ -1032,6 +1038,7 @@
                 <module>plugin-trino</module>
                 <module>plugin-yarn</module>
                 <module>plugin-yunikorn</module>
+                <module>ranger-airflow-authz-agent</module>
                 <module>ranger-atlas-plugin-shim</module>
                 <module>ranger-authn</module>
                 <module>ranger-common-ha</module>
@@ -1152,6 +1159,27 @@
                 <module>ranger-util</module>
             </modules>
 	</profile> -->
+        <profile>
+            <id>ranger-airflow-plugin</id>
+            <modules>
+                <module>agents-audit</module>
+                <module>agents-common</module>
+                <module>agents-cred</module>
+                <module>agents-installer</module>
+                <module>common-utils</module>
+                <module>credentialbuilder</module>
+                <!--
+                  No shim module. Other plugins ship a shim that loads the
+                  real plugin through ranger-plugin-classloader, to keep it
+                  off the host service's classpath. The Airflow decision
+                  point is a separate JVM, so there is no host classpath to
+                  isolate from.
+                -->
+                <module>ranger-airflow-authz-agent</module>
+                <module>ranger-plugin-classloader</module>
+                <module>ranger-util</module>
+            </modules>
+        </profile>
         <profile>
             <id>ranger-yarn-plugin</id>
             <modules>
@@ -1357,6 +1385,7 @@
                 <module>kms</module>
                 <module>knox-agent</module>
                 <module>pdp</module>
+                <module>plugin-airflow</module>
                 <module>plugin-atlas</module>
                 <module>plugin-kafka</module>
                 <module>plugin-kms</module>
@@ -1370,6 +1399,7 @@
                 <module>plugin-trino</module>
                 <module>plugin-yarn</module>
                 <module>plugin-yunikorn</module>
+                <module>ranger-airflow-authz-agent</module>
                 <module>ranger-atlas-plugin-shim</module>
                 <module>ranger-authn</module>
                 <module>ranger-common-ha</module>
