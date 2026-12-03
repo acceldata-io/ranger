@@ -19,11 +19,19 @@
 
 package org.apache.ranger.unixusersync.process;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Map;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
 
 import org.junit.jupiter.api.Test;
 
@@ -61,5 +69,33 @@ class TestAdminCentralRestClient {
 						() ->
 								new AdminCentralRestClient(1000, 1000, "xdp", null, null, "", empty::get));
 		assertTrue(ex.getMessage().contains("API_ACCESS_KEY"));
+	}
+
+	@Test
+	void getJsonClosesSuccessAndErrorResponses() throws Exception {
+		HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		server.createContext("/ok", exchange -> respond(exchange, 200, "{\"users\":[]}"));
+		server.createContext("/fail", exchange -> respond(exchange, 500, "nope"));
+		server.start();
+		try {
+			AdminCentralRestClient client =
+					new AdminCentralRestClient(
+							2000, 2000, "none", null, null, "", Collections.<String, String>emptyMap()::get);
+			String base = "http://127.0.0.1:" + server.getAddress().getPort();
+			assertEquals("{\"users\":[]}", client.getJson(base + "/ok"));
+			IOException error = assertThrows(IOException.class, () -> client.getJson(base + "/fail"));
+			assertTrue(error.getMessage().contains("HTTP 500"));
+			assertTrue(error.getMessage().contains("nope"));
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	private static void respond(HttpExchange exchange, int status, String body) throws IOException {
+		byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+		exchange.sendResponseHeaders(status, bytes.length);
+		try (OutputStream out = exchange.getResponseBody()) {
+			out.write(bytes);
+		}
 	}
 }
