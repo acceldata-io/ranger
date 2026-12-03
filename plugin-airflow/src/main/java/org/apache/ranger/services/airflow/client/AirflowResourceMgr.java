@@ -17,17 +17,16 @@
 
 package org.apache.ranger.services.airflow.client;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
-
 import org.apache.ranger.plugin.service.ResourceLookupContext;
 import org.apache.ranger.services.airflow.RangerAirflowConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-public final class AirflowResourceMgr {
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 
+public final class AirflowResourceMgr {
     private static final Logger LOG = LoggerFactory.getLogger(AirflowResourceMgr.class);
 
     public static Map<String, Object> validateConfig(String serviceName,

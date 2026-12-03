@@ -22,7 +22,6 @@ import java.util.Collections;
 import java.util.List;
 
 public final class RangerAirflowConstants {
-
     public static final String SERVICE_TYPE = "airflow";
 
     public static final String RESOURCE_DAG        = "dag";
@@ -69,8 +68,7 @@ public final class RangerAirflowConstants {
             "plugins",
             "providers",
             "triggers",
-            "website"
-    ));
+            "website"));
 
     private RangerAirflowConstants() {
         // utility class

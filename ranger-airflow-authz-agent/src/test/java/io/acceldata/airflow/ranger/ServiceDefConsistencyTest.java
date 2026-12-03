@@ -11,9 +11,9 @@
 package io.acceldata.airflow.ranger;
 
 import org.apache.ranger.authorization.utils.JsonUtils;
-import org.apache.ranger.plugin.model.RangerServiceDef;
 import org.apache.ranger.plugin.model.RangerServiceDef.RangerAccessTypeDef;
 import org.apache.ranger.plugin.model.RangerServiceDef.RangerResourceDef;
+import org.apache.ranger.plugin.model.RangerServiceDef;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,7 +52,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * here, so it is treated as a failure rather than tolerated.
  */
 class ServiceDefConsistencyTest {
-
     private static RangerServiceDef serviceDef;
 
     @BeforeAll

@@ -13,11 +13,11 @@ package io.acceldata.airflow.ranger;
 import org.apache.ranger.audit.model.AuthzAuditEvent;
 import org.apache.ranger.plugin.audit.RangerDefaultAuditHandler;
 import org.apache.ranger.plugin.contextenricher.RangerUserStoreEnricher;
-import org.apache.ranger.plugin.util.RangerUserStore;
 import org.apache.ranger.plugin.model.RangerServiceDef;
 import org.apache.ranger.plugin.policyengine.RangerAccessRequest;
 import org.apache.ranger.plugin.policyengine.RangerAccessResult;
 import org.apache.ranger.plugin.service.RangerBasePlugin;
+import org.apache.ranger.plugin.util.RangerUserStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -35,7 +35,6 @@ import java.util.TreeSet;
  * Policy download, cache, heartbeat and evaluation are all the plugin's.
  */
 public final class RangerAuthzEngine implements AuthzEngine {
-
     private static final Logger LOG = LoggerFactory.getLogger(RangerAuthzEngine.class);
 
     private final RangerBasePlugin          plugin;

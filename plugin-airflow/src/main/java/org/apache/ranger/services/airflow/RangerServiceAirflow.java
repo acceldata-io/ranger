@@ -17,11 +17,6 @@
 
 package org.apache.ranger.services.airflow;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-
 import org.apache.ranger.plugin.model.RangerService;
 import org.apache.ranger.plugin.model.RangerServiceDef;
 import org.apache.ranger.plugin.service.RangerBaseService;
@@ -29,6 +24,11 @@ import org.apache.ranger.plugin.service.ResourceLookupContext;
 import org.apache.ranger.services.airflow.client.AirflowResourceMgr;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Ranger service implementation for Apache Airflow.
@@ -54,7 +54,6 @@ import org.slf4j.LoggerFactory;
  * {@code username} must be a password-capable account (LDAP or FAB).
  */
 public class RangerServiceAirflow extends RangerBaseService {
-
     private static final Logger LOG = LoggerFactory.getLogger(RangerServiceAirflow.class);
 
     public RangerServiceAirflow() {

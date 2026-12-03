@@ -41,7 +41,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * in exactly those cases, and the symptom is a user matching no policy at all.
  */
 public final class IdentityNormalizer {
-
     private static final Logger LOG = LoggerFactory.getLogger(IdentityNormalizer.class);
 
     private static final AtomicBoolean FALLBACK_WARNED = new AtomicBoolean(false);

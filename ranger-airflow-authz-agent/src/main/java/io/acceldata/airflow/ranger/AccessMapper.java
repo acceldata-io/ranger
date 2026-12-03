@@ -26,7 +26,6 @@ import java.util.Set;
  * per-check deny with {@code reason: unmapped_access}.
  */
 public final class AccessMapper {
-
     public enum Status { MAPPED, UNKNOWN_VOCABULARY, UNMAPPED }
 
     public static final class Result {

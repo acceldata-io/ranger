@@ -10,11 +10,11 @@
 
 package io.acceldata.airflow.ranger;
 
-import java.security.MessageDigest;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
+import java.security.MessageDigest;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -26,7 +26,6 @@ import java.util.Set;
  * (no group/other bits) and hold at least 32 bytes of token material.
  */
 public final class SharedSecret {
-
     private static final int MIN_TOKEN_BYTES = 32;
     private static final String BEARER_PREFIX = "bearer ";
 

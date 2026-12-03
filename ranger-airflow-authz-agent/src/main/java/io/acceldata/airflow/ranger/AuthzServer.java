@@ -28,6 +28,7 @@ import org.slf4j.LoggerFactory;
 import javax.servlet.http.HttpServlet;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -41,7 +42,6 @@ import java.util.concurrent.ConcurrentHashMap;
  * Embedded Jetty bound to loopback, serving the v1 contract endpoints.
  */
 public final class AuthzServer implements AutoCloseable {
-
     private static final Logger LOG = LoggerFactory.getLogger(AuthzServer.class);
 
     static final String AGENT_VERSION = "1.0.0";

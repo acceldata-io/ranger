@@ -23,7 +23,6 @@ import java.util.Properties;
  * across threads. Invalid values fail at load, not at first request.
  */
 public final class AgentConfig {
-
     public static final String CONTRACT_VERSION = "v1";
     public static final String DEFAULT_CONFIG_PATH =
             "/etc/ranger-airflow-authz-agent/conf/authz-agent.properties";

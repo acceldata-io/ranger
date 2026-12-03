@@ -17,12 +17,11 @@
 
 package org.apache.ranger.services.airflow.client;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.jersey.api.client.Client;
+import com.sun.jersey.api.client.ClientResponse;
+import com.sun.jersey.api.client.WebResource;
 import org.apache.commons.lang.StringUtils;
 import org.apache.ranger.plugin.client.BaseClient;
 import org.apache.ranger.plugin.client.HadoopException;
@@ -31,11 +30,11 @@ import org.apache.ranger.services.airflow.RangerAirflowConstants;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sun.jersey.api.client.Client;
-import com.sun.jersey.api.client.ClientResponse;
-import com.sun.jersey.api.client.WebResource;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * HTTP client used by Ranger Admin to populate Airflow policy dropdowns.
@@ -50,7 +49,6 @@ import com.sun.jersey.api.client.WebResource;
  * a Kerberos ticket is not an Airflow 3 public-API credential.
  */
 public class AirflowClient extends BaseClient {
-
     private static final Logger LOG = LoggerFactory.getLogger(AirflowClient.class);
 
     private static final String EXPECTED_MIME_TYPE = "application/json";

@@ -31,7 +31,6 @@ import java.util.concurrent.CountDownLatch;
  * </pre>
  */
 public final class RangerAirflowAuthzAgent {
-
     private static final Logger LOG = LoggerFactory.getLogger(RangerAirflowAuthzAgent.class);
 
     private RangerAirflowAuthzAgent() {}

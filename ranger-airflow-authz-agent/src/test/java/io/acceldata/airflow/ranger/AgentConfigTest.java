@@ -23,7 +23,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AgentConfigTest {
-
     private static final String TOKEN = "0123456789abcdef0123456789abcdef";
 
     @TempDir

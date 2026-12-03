@@ -20,7 +20,6 @@ import java.util.List;
  * {@code RangerBasePlugin}; tests substitute a fake.
  */
 public interface AuthzEngine extends AutoCloseable {
-
     boolean isReady();
 
     String notReadyReason();

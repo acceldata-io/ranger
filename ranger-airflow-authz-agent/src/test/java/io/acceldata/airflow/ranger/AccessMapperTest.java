@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class AccessMapperTest {
-
     @Test
     @DisplayName("DAG trigger maps POST+RUN to Ranger trigger")
     void dagTrigger() {

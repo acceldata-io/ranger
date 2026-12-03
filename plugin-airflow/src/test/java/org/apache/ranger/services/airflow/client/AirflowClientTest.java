@@ -17,22 +17,21 @@
 
 package org.apache.ranger.services.airflow.client;
 
+import org.apache.ranger.plugin.service.ResourceLookupContext;
+import org.apache.ranger.services.airflow.RangerAirflowConstants;
+import org.junit.jupiter.api.Test;
+
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.apache.ranger.plugin.service.ResourceLookupContext;
-import org.apache.ranger.services.airflow.RangerAirflowConstants;
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AirflowClientTest {
-
     @Test
     void collectIdsReadsDagIds() throws Exception {
         String json = "{\"dags\":[{\"dag_id\":\"etl_daily\"},{\"dag_id\":\"etl_hourly\"}],\"total_entries\":2}";

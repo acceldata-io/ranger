@@ -12,10 +12,10 @@ package io.acceldata.airflow.ranger;
 
 import org.apache.ranger.authorization.hadoop.config.RangerPluginConfig;
 import org.apache.ranger.authorization.utils.JsonUtils;
-import org.apache.ranger.plugin.model.RangerPolicy;
 import org.apache.ranger.plugin.model.RangerPolicy.RangerPolicyItem;
 import org.apache.ranger.plugin.model.RangerPolicy.RangerPolicyItemAccess;
 import org.apache.ranger.plugin.model.RangerPolicy.RangerPolicyResource;
+import org.apache.ranger.plugin.model.RangerPolicy;
 import org.apache.ranger.plugin.model.RangerServiceDef;
 import org.apache.ranger.plugin.policyengine.RangerAccessRequest;
 import org.apache.ranger.plugin.policyengine.RangerAccessRequestImpl;
@@ -39,7 +39,6 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class RangerAuthzEngineTest {
-
     @Test
     @DisplayName("in-memory plugin allows alice trigger on etl_sales and denies bob")
     void allowAndDeny() throws Exception {

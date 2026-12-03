@@ -17,12 +17,12 @@
 
 package org.apache.ranger.services.airflow.client;
 
+import org.apache.commons.lang.StringUtils;
+import org.apache.ranger.services.airflow.RangerAirflowConstants;
+
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-
-import org.apache.commons.lang.StringUtils;
-import org.apache.ranger.services.airflow.RangerAirflowConstants;
 
 /**
  * Per-service client cache so autocomplete reuses a JWT instead of minting
@@ -30,7 +30,6 @@ import org.apache.ranger.services.airflow.RangerAirflowConstants;
  * the cached client.
  */
 public final class AirflowConnectionMgr {
-
     private static final ConcurrentMap<String, CachedClient> CACHE =
             new ConcurrentHashMap<String, CachedClient>();
 
