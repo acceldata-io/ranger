@@ -127,6 +127,45 @@ public class RangerPinotAccessCheckerTest {
     }
 
     @Test
+    public void rowFiltersAreCachedAndEveryUseAudited() {
+        Counting                 audit   = new Counting();
+        CountingPlugin           plugin  = plugin(policies());
+        RangerPinotAccessChecker checker = new RangerPinotAccessChecker(plugin, audit, "pinot", 60_000);
+
+        for (int i = 0; i < 3; i++) {
+            assertEquals(Collections.singletonList("region = 'south'"), checker.getRowFilters("alice", groups("analysts"), "default", "orders"));
+            assertEquals(Collections.emptyList(), checker.getRowFilters("bob", groups(), "default", "orders"));
+        }
+
+        assertEquals("one evaluation per user and table, then from the cache", 2, plugin.rowFilterEvaluations.get());
+        // every request that got a filter is audited with the filter and its policy, cached or not; none without one
+        assertEquals(Arrays.asList("alice region = 'south' policy 5", "alice region = 'south' policy 5", "alice region = 'south' policy 5"), audit.filters);
+        assertEquals(3, audit.count.get());
+    }
+
+    @Test
+    public void cachedRowFiltersAreKeptPerUserGroupsAndTable() {
+        CountingPlugin           plugin  = plugin(policies());
+        RangerPinotAccessChecker checker = new RangerPinotAccessChecker(plugin, new Counting(), "pinot", 60_000);
+
+        assertEquals(Collections.singletonList("region = 'south'"), checker.getRowFilters("alice", groups("analysts"), "default", "orders"));
+        assertEquals("other table: not the cached filter", Collections.emptyList(), checker.getRowFilters("alice", groups("analysts"), "default", "customers"));
+        assertEquals("other groups: not the cached filter", Collections.emptyList(), checker.getRowFilters("alice", groups(), "default", "orders"));
+        assertEquals("other database", Collections.emptyList(), checker.getRowFilters("alice", groups("analysts"), "sales", "orders"));
+        assertEquals(4, plugin.rowFilterEvaluations.get());
+    }
+
+    @Test
+    public void rowFiltersEvaluatedEveryTimeWithoutCache() {
+        CountingPlugin           plugin  = plugin(policies());
+        RangerPinotAccessChecker checker = new RangerPinotAccessChecker(plugin, new Counting(), "pinot", 0);
+
+        checker.getRowFilters("alice", groups("analysts"), "default", "orders");
+        checker.getRowFilters("alice", groups("analysts"), "default", "orders");
+        assertEquals(2, plugin.rowFilterEvaluations.get());
+    }
+
+    @Test
     public void failsClosedWithoutPolicies() {
         RangerPinotAccessChecker checker = checker(Collections.<RangerPolicy>emptyList(), 0, new Counting());
 
@@ -270,7 +309,8 @@ public class RangerPinotAccessCheckerTest {
 
     /** Counts the access evaluations of the policy engine (decisions not taken from the cache). */
     static final class CountingPlugin extends RangerBasePlugin {
-        final AtomicInteger evaluations = new AtomicInteger();
+        final AtomicInteger evaluations          = new AtomicInteger();
+        final AtomicInteger rowFilterEvaluations = new AtomicInteger();
 
         CountingPlugin(RangerPluginConfig config) {
             super(config);
@@ -280,6 +320,12 @@ public class RangerPinotAccessCheckerTest {
         public RangerAccessResult isAccessAllowed(RangerAccessRequest request, RangerAccessResultProcessor processor) {
             evaluations.incrementAndGet();
             return super.isAccessAllowed(request, processor);
+        }
+
+        @Override
+        public RangerAccessResult evalRowFilterPolicies(RangerAccessRequest request, RangerAccessResultProcessor processor) {
+            rowFilterEvaluations.incrementAndGet();
+            return super.evalRowFilterPolicies(request, processor);
         }
     }
 
@@ -337,11 +383,15 @@ public class RangerPinotAccessCheckerTest {
     static final class Counting implements RangerAccessResultProcessor {
         final AtomicInteger count   = new AtomicInteger();
         final List<String>  actions = new CopyOnWriteArrayList<>();
+        final List<String>  filters = new CopyOnWriteArrayList<>();
 
         @Override
         public void processResult(RangerAccessResult result) {
             count.incrementAndGet();
             actions.add(result.getAccessRequest().getAction());
+            if (result.isRowFilterEnabled()) {
+                filters.add(result.getAccessRequest().getUser() + " " + result.getFilterExpr() + " policy " + result.getPolicyId());
+            }
         }
 
         @Override
