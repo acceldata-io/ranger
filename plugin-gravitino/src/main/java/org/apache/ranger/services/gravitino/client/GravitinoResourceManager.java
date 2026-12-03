@@ -78,6 +78,13 @@ public class GravitinoResourceManager {
         
         LOG.debug("Resource lookup: resourceName={}, userInput={}, resources={}", 
                 resourceName, userInput, resourceMap);
+
+        // The policy editor calls lookup before a resource type is selected.
+        // resourceName is null in that request; toLowerCase() would 500 the autocomplete call.
+        if (resourceName == null) {
+            LOG.debug("Resource lookup skipped: resource name is null");
+            return Collections.emptyList();
+        }
         
         // Extract parent resources from the UI context
         String metalake = getFirstValue(resourceMap, RESOURCE_METALAKE);
