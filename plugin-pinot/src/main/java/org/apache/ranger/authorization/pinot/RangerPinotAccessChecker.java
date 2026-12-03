@@ -56,9 +56,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * ({@code ranger.plugin.pinot.service.name}, {@code .policy.rest.url}, {@code .policy.cache.dir},
  * {@code .policy.pollIntervalMs}, {@code .access.cluster.name} (value of the cluster resource, default {@code pinot};
  * policies normally use {@code *}), {@code .ugi.*} (Kerberos, see {@link #enableKerberos}),
- * {@code .decision.cache.ttl.ms} (how long a decision is reused for the same user, groups, resource and access type;
- * default 5000, 0 disables; reused decisions are not audited again), {@code .decision.cache.max.entries} (default
- * 100000)), {@code ranger-pinot-audit.xml} and {@code ranger-policymgr-ssl.xml}, written when the plug-in is enabled
+ * {@code .decision.cache.ttl.ms} (how long a decision, and a table's row filter, is reused for the same user, groups,
+ * resource and access type; default 5000, 0 disables; a reused decision or row filter is audited like an evaluated
+ * one, so the audit shows every request), {@code .decision.cache.max.entries} (default 100000, for each of the two
+ * caches)), {@code ranger-pinot-audit.xml} and {@code ranger-policymgr-ssl.xml}, written when the plug-in is enabled
  * for Pinot. Pinot passes no settings.
  *
  * <p>Fails closed: until policies are downloaded (and with no policy cache from an earlier run) every request is
@@ -87,7 +88,9 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
     private long                        cacheTtlMs;
     private int                         cacheMaxEntries;
 
-    private final ConcurrentHashMap<String, CachedDecision> cache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CachedDecision>  cache           = new ConcurrentHashMap<>();
+    // Row filters of a table for a user and groups: evaluated on every query otherwise (the broker asks once per query)
+    private final ConcurrentHashMap<String, CachedRowFilter> rowFilterCache = new ConcurrentHashMap<>();
 
     public RangerPinotAccessChecker() {
     }
@@ -246,25 +249,53 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
 
     @Override
     public List<String> getRowFilters(String user, Set<String> groups, String database, String table) {
+        String key = cacheTtlMs > 0 ? cacheKey(user, groups, RESOURCE_TABLE, database, table, ACCESS_QUERY) : null;
+
+        if (key != null) {
+            CachedRowFilter cached = rowFilterCache.get(key);
+
+            if (cached != null && cached.expiresAt > System.currentTimeMillis()) {
+                if (cached.result != null) { // a filter applies: audited for this request, as when evaluated
+                    auditRowFilter(cached.result, request(user, groups, resource(RESOURCE_TABLE, database, table), ACCESS_QUERY, ACTION_ROW_FILTER));
+                }
+
+                return cached.filters;
+            }
+        }
+
         RangerAccessResourceImpl resource = resource(RESOURCE_TABLE, database, table);
         // Audited only when a row filter applies, like Hive: without one the result reads "not allowed", which an
         // audit would show as a denied query although the access check allowed it
         RangerAccessResult       result   = plugin.evalRowFilterPolicies(request(user, groups, resource, ACCESS_QUERY, ACTION_ROW_FILTER), null);
+        List<String>             ret;
+        RangerAccessResult       applied  = null;
 
         if (result != null && result.isRowFilterEnabled() && StringUtils.isNotBlank(result.getFilterExpr())) {
             if (auditHandler != null) {
                 auditHandler.processResult(result);
             }
 
-            return Collections.singletonList(result.getFilterExpr());
+            ret     = Collections.singletonList(result.getFilterExpr());
+            applied = result;
+        } else {
+            ret = Collections.emptyList();
         }
 
-        return Collections.emptyList();
+        if (key != null) {
+            if (rowFilterCache.size() >= cacheMaxEntries) {
+                rowFilterCache.clear();
+            }
+
+            rowFilterCache.put(key, new CachedRowFilter(ret, applied, System.currentTimeMillis() + cacheTtlMs));
+        }
+
+        return ret;
     }
 
     @Override
     public void close() {
         cache.clear();
+        rowFilterCache.clear();
 
         if (plugin != null) {
             plugin.cleanup();
@@ -333,6 +364,32 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
         replay.setAccessResultFrom(cached);
         replay.setAuditResultFrom(cached);
         auditHandler.processResult(replay);
+    }
+
+    // A row filter taken from the cache is audited like an evaluated one, with its filter expression
+    private void auditRowFilter(RangerAccessResult cached, RangerAccessRequestImpl request) {
+        if (auditHandler == null) {
+            return;
+        }
+
+        RangerAccessResult replay = new RangerAccessResult(cached.getPolicyType(), cached.getServiceName(), cached.getServiceDef(), request);
+
+        replay.setAccessResultFrom(cached);
+        replay.setAuditResultFrom(cached);
+        replay.setFilterExpr(cached.getFilterExpr());
+        auditHandler.processResult(replay);
+    }
+
+    private static final class CachedRowFilter {
+        final List<String>       filters;
+        final RangerAccessResult result; // the evaluation that found a filter, null when none applies
+        final long               expiresAt;
+
+        CachedRowFilter(List<String> filters, RangerAccessResult result, long expiresAt) {
+            this.filters   = filters;
+            this.result    = result;
+            this.expiresAt = expiresAt;
+        }
     }
 
     private static final class CachedDecision {
