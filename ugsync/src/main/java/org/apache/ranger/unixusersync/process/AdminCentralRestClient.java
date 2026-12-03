@@ -126,43 +126,49 @@ final class AdminCentralRestClient {
 		}
 		URL url = new URL(urlString);
 		HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-		conn.setRequestMethod("GET");
-		conn.setConnectTimeout(connectTimeoutMs);
-		conn.setReadTimeout(readTimeoutMs);
-		conn.setRequestProperty("Accept", "application/json");
-		if ("basic".equals(authType) && basicAuthHeader != null) {
-			conn.setRequestProperty("Authorization", basicAuthHeader);
-		}
-		if ("bearer".equals(authType) && StringUtils.isNotBlank(bearerToken)) {
-			conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
-		}
-		if (isXdpAkskAuth(authType)) {
-			conn.setRequestProperty(HEADER_ACCESS_KEY, xdpAccessKey);
-			conn.setRequestProperty(HEADER_SECRET_KEY, xdpSecretKey);
-		}
-		conn.connect();
-		int code = conn.getResponseCode();
-		InputStream stream = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
-		ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-		if (stream != null) {
-			IOUtils.copy(stream, buffer);
-		}
-		String body = buffer.toString(StandardCharsets.UTF_8.name());
-		String apiError = AdminCentralResponseParser.apiErrorMessageIfPresent(body);
-		if (apiError != null) {
-			LOG.error("Admin Central API error from {}: errorCode=1, message={}", urlString, apiError);
-		}
-		if (code < 200 || code >= 300) {
-			if (apiError != null) {
-				throw new IOException("HTTP " + code + " from " + urlString + ": " + apiError);
+		try {
+			conn.setRequestMethod("GET");
+			conn.setConnectTimeout(connectTimeoutMs);
+			conn.setReadTimeout(readTimeoutMs);
+			conn.setRequestProperty("Accept", "application/json");
+			if ("basic".equals(authType) && basicAuthHeader != null) {
+				conn.setRequestProperty("Authorization", basicAuthHeader);
 			}
-			throw new IOException("HTTP " + code + " from " + urlString + ": " + body);
+			if ("bearer".equals(authType) && StringUtils.isNotBlank(bearerToken)) {
+				conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
+			}
+			if (isXdpAkskAuth(authType)) {
+				conn.setRequestProperty(HEADER_ACCESS_KEY, xdpAccessKey);
+				conn.setRequestProperty(HEADER_SECRET_KEY, xdpSecretKey);
+			}
+			conn.connect();
+			int code = conn.getResponseCode();
+			String body;
+			try (InputStream stream = code >= 400 ? conn.getErrorStream() : conn.getInputStream()) {
+				ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+				if (stream != null) {
+					IOUtils.copy(stream, buffer);
+				}
+				body = buffer.toString(StandardCharsets.UTF_8.name());
+			}
+			String apiError = AdminCentralResponseParser.apiErrorMessageIfPresent(body);
+			if (apiError != null) {
+				LOG.error("Admin Central API error from {}: errorCode=1, message={}", urlString, apiError);
+			}
+			if (code < 200 || code >= 300) {
+				if (apiError != null) {
+					throw new IOException("HTTP " + code + " from " + urlString + ": " + apiError);
+				}
+				throw new IOException("HTTP " + code + " from " + urlString + ": " + body);
+			}
+			if (apiError != null) {
+				// HTTP 2xx with application-level error envelope (errorCode=1)
+				throw new IOException("Admin Central API error from " + urlString + ": " + apiError);
+			}
+			return body;
+		} finally {
+			conn.disconnect();
 		}
-		if (apiError != null) {
-			// HTTP 2xx with application-level error envelope (errorCode=1)
-			throw new IOException("Admin Central API error from " + urlString + ": " + apiError);
-		}
-		return body;
 	}
 
 	private static boolean isXdpAkskAuth(String type) {
