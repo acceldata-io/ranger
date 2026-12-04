@@ -49,7 +49,7 @@ public class EmbeddedServiceDefsUtil {
     private static final Logger LOG = LoggerFactory.getLogger(EmbeddedServiceDefsUtil.class);
 
     // following servicedef list should be reviewed/updated whenever a new embedded service-def is added
-    public static final String DEFAULT_BOOTSTRAP_SERVICEDEF_LIST        = "tag,gds,hdfs,hbase,hive,kms,knox,storm,yarn,kafka,solr,atlas,nifi,nifi-registry,sqoop,kylin,elasticsearch,presto,trino,ozone,kudu,schema-registry,nestedstructure,polaris,s3,gcs,abfs,yunikorn";
+    public static final String DEFAULT_BOOTSTRAP_SERVICEDEF_LIST        = "tag,gds,hdfs,hbase,hive,kms,knox,storm,yarn,kafka,solr,atlas,nifi,nifi-registry,sqoop,kylin,elasticsearch,presto,trino,ozone,kudu,schema-registry,nestedstructure,polaris,s3,gcs,abfs,airflow,yunikorn";
     public static final String EMBEDDED_SERVICEDEF_TAG_NAME             = "tag";
     public static final String EMBEDDED_SERVICEDEF_GDS_NAME             = "gds";
     public static final String EMBEDDED_SERVICEDEF_HDFS_NAME            = "hdfs";
@@ -78,6 +78,7 @@ public class EmbeddedServiceDefsUtil {
     public static final String EMBEDDED_SERVICEDEF_POLARIS_NAME         = "polaris";
     public static final String EMBEDDED_SERVICEDEF_S3_NAME              = "s3";
     public static final String EMBEDDED_SERVICEDEF_GCS_NAME             = "gcs";
+    public static final String EMBEDDED_SERVICEDEF_AIRFLOW_NAME         = "airflow";
     public static final String EMBEDDED_SERVICEDEF_YUNIKORN_NAME        = "yunikorn";
 
     public static final String PROPERTY_CREATE_EMBEDDED_SERVICE_DEFS = "ranger.service.store.create.embedded.service-defs";
@@ -132,6 +133,7 @@ public class EmbeddedServiceDefsUtil {
     private       RangerServiceDef        polarisServiceDef;
     private       RangerServiceDef        gcsServiceDef;
     private       RangerServiceDef        s3ServiceDef;
+    private       RangerServiceDef        airflowServiceDef;
     private       RangerServiceDef        yuniKornServiceDef;
 
     private       RangerServiceDef        tagServiceDef;
@@ -204,6 +206,7 @@ public class EmbeddedServiceDefsUtil {
             polarisServiceDef         = getOrCreateServiceDef(store, EMBEDDED_SERVICEDEF_POLARIS_NAME);
             s3ServiceDef              = getOrCreateServiceDef(store, EMBEDDED_SERVICEDEF_S3_NAME);
             gcsServiceDef             = getOrCreateServiceDef(store, EMBEDDED_SERVICEDEF_GCS_NAME);
+            airflowServiceDef         = getOrCreateServiceDef(store, EMBEDDED_SERVICEDEF_AIRFLOW_NAME);
             yuniKornServiceDef        = getOrCreateServiceDef(store, EMBEDDED_SERVICEDEF_YUNIKORN_NAME);
 
             gdsServiceDef = getOrCreateServiceDef(store, EMBEDDED_SERVICEDEF_GDS_NAME);
@@ -322,6 +325,10 @@ public class EmbeddedServiceDefsUtil {
 
     public long getTagServiceDefId() {
         return getId(tagServiceDef);
+    }
+
+    public long getAirflowServiceDefId() {
+        return getId(airflowServiceDef);
     }
 
     public long getYuniKornServiceDefId() {
