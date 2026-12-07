@@ -301,6 +301,7 @@
                 <module>plugin-yarn</module>
                 <module>plugin-airflow</module>
                 <module>plugin-mlflow</module>
+                <module>plugin-clickhouse</module>
                 <module>plugin-yunikorn</module>
                 <module>ranger-yunikorn-agent</module>
                 <module>ranger-airflow-authz-agent</module>
@@ -648,6 +649,7 @@
                 <module>plugin-yarn</module>
                 <module>plugin-airflow</module>
                 <module>plugin-mlflow</module>
+                <module>plugin-clickhouse</module>
                 <module>plugin-yunikorn</module>
                 <module>ranger-yunikorn-agent</module>
                 <module>ranger-airflow-authz-agent</module>
@@ -731,6 +733,7 @@
                 <module>plugin-yarn</module>
                 <module>plugin-airflow</module>
                 <module>plugin-mlflow</module>
+                <module>plugin-clickhouse</module>
                 <module>plugin-yunikorn</module>
                 <module>ranger-yunikorn-agent</module>
                 <module>ranger-airflow-authz-agent</module>
