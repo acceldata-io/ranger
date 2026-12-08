@@ -202,6 +202,7 @@ public class TestServiceRESTAccessCheck {
         AuthzAuditEvent evt = capturedAudits.get(0);
         assertEquals("alice", evt.getUser());
         assertEquals("prod_mlflow", evt.getRepositoryName());
+        assertEquals("mlflow", evt.getAgentId());
         assertEquals("experiment", evt.getResourceType());
         assertEquals("use", evt.getAccessType());
         assertEquals("POST /api/2.0/mlflow/runs/create", evt.getAction());
@@ -258,6 +259,7 @@ public class TestServiceRESTAccessCheck {
 
         // Exactly ONE summary audit emitted for the entire batch
         assertEquals(1, capturedAudits.size());
+        assertEquals("mlflow", capturedAudits.get(0).getAgentId());
         assertEquals("evaluated=3,allowed=1", capturedAudits.get(0).getRequestData());
     }
 
