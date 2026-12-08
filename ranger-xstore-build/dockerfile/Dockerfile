@@ -7,11 +7,17 @@ ARG SRC_CONTAINER_IMAGE=0
 FROM ${SRC_CONTAINER_IMAGE} as ranger-base
 ARG SRC_CONTAINER_IMAGE
 
-# Install Python, utilities (Java 11 already provided by base image)
+# Install Python, utilities (Java 11 already provided by base image).
+# --no-install-recommends: python3-pip recommends build-essential/python3-dev, which pull in
+# gcc, libc6-dev and linux-libc-dev (kernel headers, many kernel CVEs). Nothing here compiles
+# (apache-ranger and requests are pure Python). ca-certificates was a recommend of curl;
+# lsb-release is needed by security-admin setup.sh (get_distro runs lsb_release -si).
 RUN apt-get update -y && \
-    apt-get install curl -y && \
-    DEBIAN_FRONTEND="noninteractive" apt-get -y install tzdata vim \
-    python3 python3-pip bc iputils-ping ssh pdsh xmlstarlet && \
+    apt-get install -y --no-install-recommends curl ca-certificates && \
+    DEBIAN_FRONTEND="noninteractive" apt-get -y install --no-install-recommends tzdata vim \
+    python3 python3-pip bc iputils-ping ssh pdsh xmlstarlet lsb-release && \
+    (dpkg -s linux-libc-dev >/dev/null 2>&1 && apt-get purge -y linux-libc-dev || true) && \
+    rm -rf /var/lib/apt/lists/* && \
     pip3 install apache-ranger && \
     pip3 install requests
 
