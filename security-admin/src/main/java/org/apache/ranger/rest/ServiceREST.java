@@ -5058,11 +5058,19 @@ public class ServiceREST {
 		return resource;
 	}
 
+	static String resolveAccessCheckAppType(RangerServiceDef serviceDef) {
+		if (serviceDef != null && StringUtils.isNotBlank(serviceDef.getName())) {
+			return serviceDef.getName().trim();
+		}
+		return RangerAdminAccessAuditLogger.DEFAULT_APP_TYPE;
+	}
+
 	static AuthzAuditEvent buildAccessCheckAuditEvent(String serviceName, RangerServiceDef serviceDef, RangerAccessRequest req,
 	                                          RangerAccessResult result, long policyVersion) {
 		AuthzAuditEvent evt = new AuthzAuditEvent();
 		evt.setRepositoryName(serviceName);
 		evt.setRepositoryType(serviceDef != null && serviceDef.getId() != null ? serviceDef.getId().intValue() : 0);
+		evt.setAgentId(resolveAccessCheckAppType(serviceDef));
 		evt.setUser(req.getUser());
 		evt.setAccessType(req.getAccessType());
 		evt.setAction(req.getAction());
@@ -5084,6 +5092,7 @@ public class ServiceREST {
 		AuthzAuditEvent summary = new AuthzAuditEvent();
 		summary.setRepositoryName(serviceName);
 		summary.setRepositoryType(serviceDef != null && serviceDef.getId() != null ? serviceDef.getId().intValue() : 0);
+		summary.setAgentId(resolveAccessCheckAppType(serviceDef));
 		summary.setUser(first.getUser());
 		summary.setAccessType(first.getAccessType());
 		summary.setAction(first.getAction());

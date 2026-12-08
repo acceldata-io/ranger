@@ -29,6 +29,7 @@ import java.util.Locale;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -58,16 +59,18 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li>{@code db}: events are queued and written to the Ranger Admin audit table ({@link XXAccessAudit})
  *       on a background thread.</li>
- *   <li>anything else (default {@code solr}): events are handed to {@link AuditProviderFactory}, the same
- *       audit pipeline Ranger plugins use. The destinations (Solr URL, collection, Kerberos and so on) come
- *       from the {@code xasecure.audit.*} properties in <b>Ranger Admin's own</b> site configuration, and
- *       {@code xasecure.audit.is.enabled} must be {@code true}. If it is not, events are dropped and a
- *       warning is logged at startup.</li>
+ *   <li>anything else (default {@code solr}): events are handed to {@link AuditProviderFactory} initialized
+ *       with the service's {@code appType} (e.g. {@code "mlflow"} from {@code RangerServiceDef.getName()}).
+ *       The destinations (Solr URL, collection, HDFS dir, Kerberos and so on) come from the
+ *       {@code xasecure.audit.*} properties in <b>Ranger Admin's own</b> site configuration, and
+ *       {@code xasecure.audit.is.enabled} must be {@code true}.</li>
  * </ul>
  */
 @Component
 public class RangerAdminAccessAuditLogger {
     private static final Logger LOG = LoggerFactory.getLogger(RangerAdminAccessAuditLogger.class);
+
+    public static final String DEFAULT_APP_TYPE = "ranger-access-check";
 
     private static final int  MAX_QUEUE_SIZE = 10_000;
     private static final int  MAX_BATCH_SIZE = 100;
@@ -76,13 +79,15 @@ public class RangerAdminAccessAuditLogger {
     @Autowired(required = false)
     RangerDaoManager daoManager;
 
-    private final BlockingQueue<AuthzAuditEvent> queue   = new LinkedBlockingQueue<AuthzAuditEvent>(MAX_QUEUE_SIZE);
-    private final AtomicLong                     seqGen  = new AtomicLong(0L);
-    private final AtomicBoolean                  running = new AtomicBoolean(false);
-    private final String                         localHostName;
+    private final BlockingQueue<AuthzAuditEvent>                   queue          = new LinkedBlockingQueue<AuthzAuditEvent>(MAX_QUEUE_SIZE);
+    private final ConcurrentHashMap<String, AuditProviderFactory>  auditFactories = new ConcurrentHashMap<String, AuditProviderFactory>();
+    private final ConcurrentHashMap<String, AuditHandler>          auditHandlers  = new ConcurrentHashMap<String, AuditHandler>();
+    private final AtomicLong                                       seqGen         = new AtomicLong(0L);
+    private final AtomicBoolean                                    running        = new AtomicBoolean(false);
+    private final String                                           localHostName;
 
     private volatile boolean                    dbMode;
-    private volatile AuditHandler               externalAuditHandler;
+    private volatile Properties                 auditProps;
     private volatile Consumer<AuthzAuditEvent>  testSink;
     private Thread                              workerThread;
 
@@ -109,21 +114,12 @@ public class RangerAdminAccessAuditLogger {
 
         Properties props = PropertiesUtil.getProps();
         if (props != null && "true".equalsIgnoreCase(props.getProperty(AuditProviderFactory.AUDIT_IS_ENABLED_PROP))) {
-            try {
-                AuditProviderFactory factory = AuditProviderFactory.getInstance();
-                if (!factory.isInitDone()) {
-                    factory.init(props, "ranger-access-check");
-                }
-                externalAuditHandler = factory.getAuditProvider();
-            } catch (Exception e) {
-                LOG.error("Unable to initialize AuditProviderFactory for Ranger access check audit", e);
-            }
-        }
-
-        if (externalAuditHandler == null) {
-            LOG.warn("Access check audit events will be dropped: ranger.audit.source.type is '{}' and no audit provider is available. "
+            this.auditProps = props;
+        } else {
+            LOG.warn("Access check audit events will be dropped: ranger.audit.source.type is '{}' and {} is not true. "
                     + "Set xasecure.audit.is.enabled=true and the xasecure.audit.destination.* properties in Ranger Admin's site "
-                    + "configuration, or set ranger.audit.source.type=db.", auditSource);
+                    + "configuration, or set ranger.audit.source.type=db.",
+                    auditSource, AuditProviderFactory.AUDIT_IS_ENABLED_PROP);
         }
     }
 
@@ -140,12 +136,23 @@ public class RangerAdminAccessAuditLogger {
             }
             drainAndFlush();
         }
+        for (AuditProviderFactory factory : auditFactories.values()) {
+            try {
+                factory.shutdown();
+            } catch (Exception e) {
+                LOG.warn("Error shutting down access-check AuditProviderFactory", e);
+            }
+        }
+        auditHandlers.clear();
+        auditFactories.clear();
     }
 
     public boolean log(AuthzAuditEvent event) {
         if (event == null) {
             return false;
         }
+        String appType = StringUtils.defaultIfBlank(event.getAgentId(), DEFAULT_APP_TYPE);
+        event.setAgentId(appType);
         if (StringUtils.isBlank(event.getEventId())) {
             event.setEventId(UUID.randomUUID().toString());
         }
@@ -154,9 +161,6 @@ public class RangerAdminAccessAuditLogger {
         }
         if (StringUtils.isBlank(event.getAgentHostname())) {
             event.setAgentHostname(localHostName);
-        }
-        if (StringUtils.isBlank(event.getAgentId())) {
-            event.setAgentId("ranger-admin-access-check");
         }
         if (StringUtils.isBlank(event.getAclEnforcer())) {
             event.setAclEnforcer("ranger-acl");
@@ -173,8 +177,38 @@ public class RangerAdminAccessAuditLogger {
             return logToDb(event);
         }
 
-        AuditHandler handler = externalAuditHandler;
+        AuditHandler handler = getOrCreateAuditHandler(appType);
         return handler != null && handler.log(event);
+    }
+
+    private AuditHandler getOrCreateAuditHandler(String appType) {
+        AuditHandler existing = auditHandlers.get(appType);
+        if (existing != null) {
+            return existing;
+        }
+        Properties props = this.auditProps;
+        if (props == null) {
+            return null;
+        }
+        synchronized (this) {
+            existing = auditHandlers.get(appType);
+            if (existing != null) {
+                return existing;
+            }
+            try {
+                AuditProviderFactory factory = new AuditProviderFactory();
+                factory.init(props, appType);
+                AuditHandler handler = factory.getAuditProvider();
+                if (handler != null) {
+                    auditFactories.put(appType, factory);
+                    auditHandlers.put(appType, handler);
+                }
+                return handler;
+            } catch (Exception e) {
+                LOG.error("Unable to initialize AuditProviderFactory for appType '{}'", appType, e);
+                return null;
+            }
+        }
     }
 
     void setTestSink(Consumer<AuthzAuditEvent> sink) {
