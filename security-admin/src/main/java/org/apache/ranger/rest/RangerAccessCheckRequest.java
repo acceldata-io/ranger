@@ -46,6 +46,9 @@ public class RangerAccessCheckRequest implements Serializable {
     private String     accessType;
     private String     action;
     private String     clientIPAddress;
+    private String     pluginId;
+    private String     clusterName;
+    private String     agentHostname;
     private Boolean    audit;
     private List<Item> items;
 
@@ -87,6 +90,30 @@ public class RangerAccessCheckRequest implements Serializable {
 
     public void setClientIPAddress(String clientIPAddress) {
         this.clientIPAddress = clientIPAddress;
+    }
+
+    public String getPluginId() {
+        return pluginId;
+    }
+
+    public void setPluginId(String pluginId) {
+        this.pluginId = pluginId;
+    }
+
+    public String getClusterName() {
+        return clusterName;
+    }
+
+    public void setClusterName(String clusterName) {
+        this.clusterName = clusterName;
+    }
+
+    public String getAgentHostname() {
+        return agentHostname;
+    }
+
+    public void setAgentHostname(String agentHostname) {
+        this.agentHostname = agentHostname;
     }
 
     public Boolean getAudit() {
