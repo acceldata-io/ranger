@@ -29,7 +29,8 @@
       "uiHint": "",
       "label": "ClickHouse Database",
       "description": "ClickHouse Database",
-      "isValidLeaf": true
+      "isValidLeaf": true,
+      "accessTypeRestrictions": ["show", "select", "insert", "update", "delete", "alter", "create", "drop"]
     },
     {
       "itemId": 2,
@@ -51,7 +52,8 @@
       "uiHint": "",
       "label": "ClickHouse Table",
       "description": "ClickHouse Table (includes views, dictionaries)",
-      "isValidLeaf": true
+      "isValidLeaf": true,
+      "accessTypeRestrictions": ["show", "select", "insert", "update", "delete", "alter", "create", "drop"]
     },
     {
       "itemId": 3,
@@ -73,7 +75,8 @@
       "uiHint": "",
       "label": "ClickHouse Column",
       "description": "ClickHouse Column",
-      "isValidLeaf": true
+      "isValidLeaf": true,
+      "accessTypeRestrictions": ["show", "select", "insert", "update", "delete", "alter", "create", "drop"]
     },
     {
       "itemId": 4,
@@ -95,7 +98,8 @@
       "uiHint": "",
       "label": "External Storage Type",
       "description": "External data storage type (FILE, URL, S3, HDFS, MYSQL, etc.)",
-      "isValidLeaf": true
+      "isValidLeaf": true,
+      "accessTypeRestrictions": ["source"]
     },
     {
       "itemId": 5,
@@ -117,7 +121,8 @@
       "uiHint": "",
       "label": "Named Collection",
       "description": "ClickHouse Named Collection",
-      "isValidLeaf": true
+      "isValidLeaf": true,
+      "accessTypeRestrictions": ["show", "create", "alter", "drop", "source", "serviceadmin"]
     },
     {
       "itemId": 6,
@@ -139,7 +144,8 @@
       "uiHint": "",
       "label": "Table Engine",
       "description": "ClickHouse Table Engine (MergeTree, Kafka, etc.)",
-      "isValidLeaf": true
+      "isValidLeaf": true,
+      "accessTypeRestrictions": ["create"]
     },
     {
       "itemId": 7,
@@ -161,7 +167,8 @@
       "uiHint": "",
       "label": "Global Resource",
       "description": "Global server resources (SYSTEM, KILL, access management, etc.). Use '*' only.",
-      "isValidLeaf": true
+      "isValidLeaf": true,
+      "accessTypeRestrictions": ["create", "drop", "cluster", "serviceadmin"]
     }
   ],
   "accessTypes": [
