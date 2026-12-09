@@ -52,7 +52,7 @@
         <rat.skip>true</rat.skip>
 
         <jetty.version>${jetty-client.version}</jetty.version>
-        <log4j2.version>2.23.1</log4j2.version>
+        <log4j2.version>2.25.4</log4j2.version>
         <junit.version>5.10.2</junit.version>
         <mockito.version>5.11.0</mockito.version>
         <assertj.version>3.25.3</assertj.version>

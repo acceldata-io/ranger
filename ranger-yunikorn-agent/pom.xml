@@ -68,7 +68,7 @@
         <snakeyaml.version>2.2</snakeyaml.version>
         <jackson.version>2.18.6</jackson.version>
         <slf4j.version>2.0.13</slf4j.version>
-        <log4j2.version>2.23.1</log4j2.version>
+        <log4j2.version>2.25.4</log4j2.version>
         <commons.lang3.version>3.14.0</commons.lang3.version>
 
         <junit.version>5.10.2</junit.version>

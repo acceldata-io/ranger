@@ -44,6 +44,12 @@
             <artifactId>google-cloud-storage</artifactId>
             <version>${google-cloud-storage.version}</version>
         </dependency>
+        <!-- Direct Guava so the plugin packages 33.7.2-jre instead of the 33.1.0 transitive. -->
+        <dependency>
+            <groupId>com.google.guava</groupId>
+            <artifactId>guava</artifactId>
+            <version>${guava.version}</version>
+        </dependency>
 
         <dependency>
             <groupId>com.google.auth</groupId>
