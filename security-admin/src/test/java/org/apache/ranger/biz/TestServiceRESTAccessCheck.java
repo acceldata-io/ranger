@@ -34,14 +34,17 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.lang.reflect.Field;
 import java.util.Set;
 
 import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
 
 import org.apache.ranger.audit.model.AuthzAuditEvent;
 import org.apache.ranger.authorization.hadoop.config.RangerPluginConfig;
 import org.apache.ranger.authorization.utils.JsonUtils;
 import org.apache.ranger.plugin.model.GroupInfo;
+import org.apache.ranger.plugin.model.RangerPluginInfo;
 import org.apache.ranger.plugin.model.RangerPolicy;
 import org.apache.ranger.plugin.model.RangerPolicy.RangerPolicyItem;
 import org.apache.ranger.plugin.model.RangerPolicy.RangerPolicyItemAccess;
@@ -58,12 +61,14 @@ import org.apache.ranger.rest.RangerAccessCheckResponse;
 import org.apache.ranger.rest.ServiceREST;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.Mockito;
 
 public class TestServiceRESTAccessCheck {
     private RangerServiceDef      mlflowServiceDef;
     private RangerPolicyAdminImpl policyAdmin;
     private RangerUserStore       userStore;
     private List<AuthzAuditEvent> capturedAudits;
+    private AssetMgr              mockAssetMgr;
     private ServiceREST           serviceREST;
 
     @Before
@@ -168,7 +173,17 @@ public class TestServiceRESTAccessCheck {
             protected long resolveAccessCheckUserStoreVersion() {
                 return 7L;
             }
+
+            @Override
+            protected String resolveServiceClusterName(String serviceName) {
+                return "cl1-from-service";
+            }
         };
+
+        mockAssetMgr = Mockito.mock(AssetMgr.class);
+        Field assetMgrField = ServiceREST.class.getDeclaredField("assetMgr");
+        assetMgrField.setAccessible(true);
+        assetMgrField.set(serviceREST, mockAssetMgr);
     }
 
     @Test
@@ -186,6 +201,8 @@ public class TestServiceRESTAccessCheck {
         req.setAccessType("use"); // satisfied by 'edit' via impliedGrants
         req.setAction("POST /api/2.0/mlflow/runs/create");
         req.setClientIPAddress("10.10.1.25");
+        req.setClusterName("roxyy");
+        req.setAgentHostname("mlflow01.example.com");
         req.setItems(Collections.singletonList(item));
 
         RangerAccessCheckResponse resp = serviceREST.checkAccess("prod_mlflow", req, null);
@@ -203,6 +220,8 @@ public class TestServiceRESTAccessCheck {
         assertEquals("alice", evt.getUser());
         assertEquals("prod_mlflow", evt.getRepositoryName());
         assertEquals("mlflow", evt.getAgentId());
+        assertEquals("roxyy", evt.getClusterName());
+        assertEquals("mlflow01.example.com", evt.getAgentHostname());
         assertEquals("experiment", evt.getResourceType());
         assertEquals("use", evt.getAccessType());
         assertEquals("POST /api/2.0/mlflow/runs/create", evt.getAction());
@@ -257,18 +276,51 @@ public class TestServiceRESTAccessCheck {
         assertFalse(resp.getResults().get(1).isAllowed());
         assertFalse(resp.getResults().get(2).isAllowed());
 
-        // Exactly ONE summary audit emitted for the entire batch
+        // Exactly ONE summary audit emitted for the entire batch, falling back to service cluster.name
         assertEquals(1, capturedAudits.size());
         assertEquals("mlflow", capturedAudits.get(0).getAgentId());
+        assertEquals("cl1-from-service", capturedAudits.get(0).getClusterName());
         assertEquals("evaluated=3,allowed=1", capturedAudits.get(0).getRequestData());
     }
 
     @Test
-    public void testVersionReturnsPolicyRoleAndUserStoreVersions() {
+    public void testVersionReturnsPolicyRoleAndUserStoreVersionsAndRecordsPluginStatus() {
+        // Without pluginId -> returns versions without touching AssetMgr
         Map<String, Object> ver = serviceREST.getAccessPolicyVersion("prod_mlflow", null);
         assertEquals("prod_mlflow", ver.get("serviceName"));
         assertEquals(42L, ver.get("policyVersion"));
         assertEquals(7L, ver.get("userStoreVersion"));
+        Mockito.verifyZeroInteractions(mockAssetMgr);
+
+        // Initial registration (lastKnownVersion = -1 != 42) -> SC_OK and cluster fallback
+        serviceREST.getAccessPolicyVersion(
+                "prod_mlflow", -1L, 0L, "mlflow@mlflow01.example.com-prod_mlflow", "", "", null);
+        Mockito.verify(mockAssetMgr).createPluginInfo(
+                "prod_mlflow",
+                "mlflow@mlflow01.example.com-prod_mlflow",
+                null,
+                RangerPluginInfo.ENTITY_TYPE_POLICIES,
+                42L,
+                -1L,
+                0L,
+                HttpServletResponse.SC_OK,
+                "cl1-from-service",
+                "");
+
+        // Subsequent heartbeat with matching version -> SC_NOT_MODIFIED and explicit clusterName
+        serviceREST.getAccessPolicyVersion(
+                "prod_mlflow", 42L, 1700000000000L, "mlflow@mlflow01.example.com-prod_mlflow", "roxyy", "", null);
+        Mockito.verify(mockAssetMgr).createPluginInfo(
+                "prod_mlflow",
+                "mlflow@mlflow01.example.com-prod_mlflow",
+                null,
+                RangerPluginInfo.ENTITY_TYPE_POLICIES,
+                42L,
+                42L,
+                1700000000000L,
+                HttpServletResponse.SC_NOT_MODIFIED,
+                "roxyy",
+                "");
     }
 
     private static RangerAccessCheckRequest.Item item(String id, String workspace, String experiment) {

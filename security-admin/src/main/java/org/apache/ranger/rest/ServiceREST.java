@@ -4758,20 +4758,35 @@ public class ServiceREST {
 		return checkAccessInternal(serviceName, accessCheckRequest, request);
 	}
 
+	public Map<String, Object> getAccessPolicyVersion(String serviceName,
+	                                         HttpServletRequest request) {
+		return getAccessPolicyVersionInternal(serviceName, -1L, 0L, null, "", "", request);
+	}
+
 	@GET
 	@Path("/access/policy-version/{serviceName}")
 	@Produces({ "application/json" })
 	public Map<String, Object> getAccessPolicyVersion(@PathParam("serviceName") String serviceName,
+	                                         @DefaultValue("-1") @QueryParam("lastKnownVersion") Long lastKnownVersion,
+	                                         @DefaultValue("0") @QueryParam("lastActivationTime") Long lastActivationTime,
+	                                         @QueryParam("pluginId") String pluginId,
+	                                         @DefaultValue("") @QueryParam("clusterName") String clusterName,
+	                                         @DefaultValue("") @QueryParam("pluginCapabilities") String pluginCapabilities,
 	                                         @Context HttpServletRequest request) {
-		return getAccessPolicyVersionInternal(serviceName, request);
+		return getAccessPolicyVersionInternal(serviceName, lastKnownVersion, lastActivationTime, pluginId, clusterName, pluginCapabilities, request);
 	}
 
 	@GET
 	@Path("/secure/access/policy-version/{serviceName}")
 	@Produces({ "application/json" })
 	public Map<String, Object> getSecureAccessPolicyVersion(@PathParam("serviceName") String serviceName,
+	                                               @DefaultValue("-1") @QueryParam("lastKnownVersion") Long lastKnownVersion,
+	                                               @DefaultValue("0") @QueryParam("lastActivationTime") Long lastActivationTime,
+	                                               @QueryParam("pluginId") String pluginId,
+	                                               @DefaultValue("") @QueryParam("clusterName") String clusterName,
+	                                               @DefaultValue("") @QueryParam("pluginCapabilities") String pluginCapabilities,
 	                                               @Context HttpServletRequest request) {
-		return getAccessPolicyVersionInternal(serviceName, request);
+		return getAccessPolicyVersionInternal(serviceName, lastKnownVersion, lastActivationTime, pluginId, clusterName, pluginCapabilities, request);
 	}
 
 	private RangerAccessCheckResponse checkAccessInternal(String serviceName,
@@ -4795,16 +4810,30 @@ public class ServiceREST {
 		}
 	}
 
-	private Map<String, Object> getAccessPolicyVersionInternal(String serviceName, HttpServletRequest request) {
+	private Map<String, Object> getAccessPolicyVersionInternal(String serviceName,
+	                                                           Long lastKnownVersion,
+	                                                           Long lastActivationTime,
+	                                                           String pluginId,
+	                                                           String clusterName,
+	                                                           String pluginCapabilities,
+	                                                           HttpServletRequest request) {
 		try {
 			authorizeAccessCheckCaller(serviceName, request);
-			RangerPolicyAdmin policyAdmin = getAccessCheckPolicyAdmin(serviceName);
+			RangerPolicyAdmin policyAdmin      = getAccessCheckPolicyAdmin(serviceName);
+			long              policyVersion    = policyAdmin.getPolicyVersion();
+			long              roleVersion      = policyAdmin.getRoleVersion();
+			long              userStoreVersion = resolveAccessCheckUserStoreVersion();
+
+			if (StringUtils.isNotBlank(pluginId)) {
+				recordAccessCheckPluginInfo(serviceName, pluginId, request, policyVersion,
+						lastKnownVersion, lastActivationTime, clusterName, pluginCapabilities);
+			}
 
 			Map<String, Object> ret = new LinkedHashMap<>();
 			ret.put("serviceName", serviceName);
-			ret.put("policyVersion", policyAdmin.getPolicyVersion());
-			ret.put("roleVersion", policyAdmin.getRoleVersion());
-			ret.put("userStoreVersion", resolveAccessCheckUserStoreVersion());
+			ret.put("policyVersion", policyVersion);
+			ret.put("roleVersion", roleVersion);
+			ret.put("userStoreVersion", userStoreVersion);
 			return ret;
 		} catch (WebApplicationException excp) {
 			throw excp;
@@ -4812,6 +4841,53 @@ public class ServiceREST {
 			LOG.error("getAccessPolicyVersion(" + serviceName + ") failed", excp);
 			throw restErrorUtil.createRESTException(excp.getMessage());
 		}
+	}
+
+	protected void recordAccessCheckPluginInfo(String serviceName,
+	                                           String pluginId,
+	                                           HttpServletRequest request,
+	                                           long policyVersion,
+	                                           Long lastKnownVersion,
+	                                           Long lastActivationTime,
+	                                           String clusterName,
+	                                           String pluginCapabilities) {
+		if (assetMgr == null || StringUtils.isBlank(pluginId)) {
+			return;
+		}
+		try {
+			String effectiveClusterName = StringUtils.isNotBlank(clusterName)
+					? clusterName.trim()
+					: resolveServiceClusterName(serviceName);
+			Long effectiveKnownVersion = lastKnownVersion != null ? lastKnownVersion : Long.valueOf(-1L);
+			long activationTime        = lastActivationTime != null ? lastActivationTime.longValue() : 0L;
+			int  httpCode              = (effectiveKnownVersion.longValue() == policyVersion)
+					? HttpServletResponse.SC_NOT_MODIFIED
+					: HttpServletResponse.SC_OK;
+
+			assetMgr.createPluginInfo(serviceName, pluginId.trim(), request, RangerPluginInfo.ENTITY_TYPE_POLICIES,
+					Long.valueOf(policyVersion), effectiveKnownVersion, activationTime, httpCode,
+					effectiveClusterName, pluginCapabilities);
+		} catch (Exception e) {
+			LOG.warn("Unable to record plugin status for service='{}', pluginId='{}'", serviceName, pluginId, e);
+		}
+	}
+
+	protected String resolveServiceClusterName(String serviceName) {
+		if (svcStore == null || StringUtils.isBlank(serviceName)) {
+			return "";
+		}
+		try {
+			RangerService svc = svcStore.getServiceByName(serviceName);
+			if (svc != null && svc.getConfigs() != null) {
+				String configured = svc.getConfigs().get(SearchFilter.CLUSTER_NAME);
+				if (StringUtils.isNotBlank(configured)) {
+					return configured.trim();
+				}
+			}
+		} catch (Exception e) {
+			LOG.debug("Unable to resolve cluster.name from service [{}]", serviceName, e);
+		}
+		return "";
 	}
 
 	protected void authorizeAccessCheckCaller(String serviceName, HttpServletRequest request) throws Exception {
@@ -4868,6 +4944,10 @@ public class ServiceREST {
 
 		Set<String> effectiveGroups = resolveAccessCheckUserGroups(user, accessCheckReq.getUserGroups());
 		String      clientIp        = StringUtils.defaultIfBlank(accessCheckReq.getClientIPAddress(), fallbackClientIp);
+		String      clusterName     = StringUtils.isNotBlank(accessCheckReq.getClusterName())
+				? accessCheckReq.getClusterName().trim()
+				: resolveServiceClusterName(serviceName);
+		String      agentHostname   = StringUtils.trimToNull(accessCheckReq.getAgentHostname());
 		String      accessType      = accessCheckReq.getAccessType().trim();
 		String      action          = StringUtils.defaultIfBlank(accessCheckReq.getAction(), accessType);
 		Date        now             = new Date();
@@ -4881,6 +4961,7 @@ public class ServiceREST {
 			req.setAction(action);
 			req.setAccessTime(now);
 			req.setClientIPAddress(clientIp);
+			req.setClusterName(clusterName);
 			req.setRequestData(item.getRequestData());
 			requests.add(req);
 		}
@@ -4913,15 +4994,23 @@ public class ServiceREST {
 				if (isBatch) {
 					pendingBatchAudit.add(res);
 				} else {
-					res.setAudited(accessAuditLogger.log(buildAccessCheckAuditEvent(serviceName, serviceDef, requests.get(i), r, policyVersion)));
+					AuthzAuditEvent evt = buildAccessCheckAuditEvent(serviceName, serviceDef, requests.get(i), r, policyVersion);
+					if (agentHostname != null) {
+						evt.setAgentHostname(agentHostname);
+					}
+					res.setAudited(accessAuditLogger.log(evt));
 				}
 			}
 		}
 
 		// Batch: a single summary audit event for the whole batch, so bulk list filtering does not flood the audit store
 		if (!pendingBatchAudit.isEmpty()) {
-			boolean emitted = accessAuditLogger.log(buildAccessCheckBatchSummaryEvent(serviceName, serviceDef, requests.get(0),
-					policyVersion, requests.size(), allowedCount, sample));
+			AuthzAuditEvent summary = buildAccessCheckBatchSummaryEvent(serviceName, serviceDef, requests.get(0),
+					policyVersion, requests.size(), allowedCount, sample);
+			if (agentHostname != null) {
+				summary.setAgentHostname(agentHostname);
+			}
+			boolean emitted = accessAuditLogger.log(summary);
 			for (RangerAccessCheckResponse.Result res : pendingBatchAudit) {
 				res.setAudited(emitted);
 			}
@@ -5082,6 +5171,7 @@ public class ServiceREST {
 		evt.setPolicyVersion(policyVersion);
 		evt.setResultReason(result != null ? result.getReason() : null);
 		evt.setZoneName(result != null ? result.getZoneName() : null);
+		evt.setClusterName(req.getClusterName());
 		evt.setResourceType(resolveAccessCheckLeafResourceType(serviceDef, req));
 		evt.setResourcePath(req.getResource() != null ? req.getResource().getAsString() : "");
 		return evt;
@@ -5097,6 +5187,7 @@ public class ServiceREST {
 		summary.setAccessType(first.getAccessType());
 		summary.setAction(first.getAction());
 		summary.setClientIP(first.getClientIPAddress());
+		summary.setClusterName(first.getClusterName());
 		summary.setEventTime(first.getAccessTime() != null ? first.getAccessTime() : new Date());
 		summary.setAccessResult((short) (allowed > 0 ? 1 : 0));
 		summary.setPolicyId(sample != null ? sample.getPolicyId() : -1L);
