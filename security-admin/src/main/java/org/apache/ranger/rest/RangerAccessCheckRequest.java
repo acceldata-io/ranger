@@ -32,8 +32,9 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 /**
  * Request body for the Ranger Admin access check endpoint {@code POST /service/plugins/access/check/{service}}.
  *
- * <p>All items share the same user, groups, access type and action. A single access check is a list
- * with one item; a bulk check (for example, list filtering) is a list with many items.
+ * <p>All items share the same user, access type and action. User groups are resolved server-side from
+ * Ranger's user store (any caller-supplied {@code userGroups} in the payload are ignored). A single
+ * access check is a list with one item; a bulk check (for example, list filtering) is a list with many items.
  */
 @JsonAutoDetect(getterVisibility = Visibility.NONE, setterVisibility = Visibility.NONE, fieldVisibility = Visibility.ANY)
 @JsonInclude(JsonInclude.Include.NON_NULL)

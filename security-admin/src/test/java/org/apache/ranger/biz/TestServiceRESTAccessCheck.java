@@ -43,6 +43,8 @@ import javax.servlet.http.HttpServletResponse;
 import org.apache.ranger.audit.model.AuthzAuditEvent;
 import org.apache.ranger.authorization.hadoop.config.RangerPluginConfig;
 import org.apache.ranger.authorization.utils.JsonUtils;
+import org.apache.ranger.db.RangerDaoManager;
+import org.apache.ranger.db.XXGroupUserDao;
 import org.apache.ranger.plugin.model.GroupInfo;
 import org.apache.ranger.plugin.model.RangerPluginInfo;
 import org.apache.ranger.plugin.model.RangerPolicy;
@@ -69,6 +71,7 @@ public class TestServiceRESTAccessCheck {
     private RangerUserStore       userStore;
     private List<AuthzAuditEvent> capturedAudits;
     private AssetMgr              mockAssetMgr;
+    private XXGroupUserDao        mockGroupUserDao;
     private ServiceREST           serviceREST;
 
     @Before
@@ -142,6 +145,7 @@ public class TestServiceRESTAccessCheck {
 
         Map<String, Set<String>> userGroupMap = new HashMap<>();
         userGroupMap.put("alice", new HashSet<>(Collections.singletonList("ml-engineers")));
+        userGroupMap.put("bob", new HashSet<>(Collections.singletonList("analysts")));
         userStore = new RangerUserStore(7L, Collections.<UserInfo>emptySet(), Collections.<GroupInfo>emptySet(), userGroupMap);
 
         capturedAudits = new ArrayList<>();
@@ -184,6 +188,13 @@ public class TestServiceRESTAccessCheck {
         Field assetMgrField = ServiceREST.class.getDeclaredField("assetMgr");
         assetMgrField.setAccessible(true);
         assetMgrField.set(serviceREST, mockAssetMgr);
+
+        RangerDaoManager mockDaoManager = Mockito.mock(RangerDaoManager.class);
+        mockGroupUserDao = Mockito.mock(XXGroupUserDao.class);
+        Mockito.when(mockDaoManager.getXXGroupUser()).thenReturn(mockGroupUserDao);
+        Field daoMgrField = ServiceREST.class.getDeclaredField("daoManager");
+        daoMgrField.setAccessible(true);
+        daoMgrField.set(serviceREST, mockDaoManager);
     }
 
     @Test
@@ -276,11 +287,55 @@ public class TestServiceRESTAccessCheck {
         assertFalse(resp.getResults().get(1).isAllowed());
         assertFalse(resp.getResults().get(2).isAllowed());
 
-        // Exactly ONE summary audit emitted for the entire batch, falling back to service cluster.name
+        // Exactly ONE summary audit emitted for the entire batch, falling back to service cluster.name.
+        // Summary accessResult is deny (0) unless all evaluated items in the batch were allowed.
         assertEquals(1, capturedAudits.size());
         assertEquals("mlflow", capturedAudits.get(0).getAgentId());
         assertEquals("cl1-from-service", capturedAudits.get(0).getClusterName());
+        assertEquals(0, capturedAudits.get(0).getAccessResult());
         assertEquals("evaluated=3,allowed=1", capturedAudits.get(0).getRequestData());
+
+        // When every item in the batch is allowed (allowed == evaluated), summary accessResult is allow (1)
+        capturedAudits.clear();
+        List<RangerAccessCheckRequest.Item> allAllowedItems = Arrays.asList(
+                item("20", "finance", "/prod/fraud-v1"),
+                item("21", "finance", "/prod/churn-v2"));
+        req.setItems(allAllowedItems);
+
+        RangerAccessCheckResponse allAllowedResp = serviceREST.checkAccess("prod_mlflow", req, null);
+        assertEquals(2, allAllowedResp.getResults().size());
+        assertTrue(allAllowedResp.getResults().get(0).isAllowed());
+        assertTrue(allAllowedResp.getResults().get(1).isAllowed());
+        assertEquals(1, capturedAudits.size());
+        assertEquals(1, capturedAudits.get(0).getAccessResult());
+        assertEquals("evaluated=2,allowed=2", capturedAudits.get(0).getRequestData());
+    }
+
+    @Test
+    public void testRequestBodyUserGroupsAreIgnored() {
+        RangerAccessCheckRequest req = new RangerAccessCheckRequest();
+        req.setAccessType("read");
+        req.setItems(Collections.singletonList(item("only", "finance", "/prod/churn-v2")));
+
+        // User not in userStore or DAO claiming group 'ml-engineers' in request body -> stays deny
+        req.setUser("charlie");
+        req.setUserGroups(Collections.singleton("ml-engineers"));
+        RangerAccessCheckResponse charlieResp = serviceREST.checkAccess("prod_mlflow", req, null);
+        assertFalse(charlieResp.getResults().get(0).isAllowed());
+
+        // User already in userStore with group 'analysts' claiming 'ml-engineers' in request body -> stays deny
+        req.setUser("bob");
+        req.setUserGroups(Collections.singleton("ml-engineers"));
+        RangerAccessCheckResponse bobResp = serviceREST.checkAccess("prod_mlflow", req, null);
+        assertFalse(bobResp.getResults().get(0).isAllowed());
+
+        // User absent from userStore falls back to DAO group lookup (not request body)
+        Mockito.when(mockGroupUserDao.findGroupNamesByUserName("dave"))
+                .thenReturn(new HashSet<>(Collections.singletonList("ml-engineers")));
+        req.setUser("dave");
+        req.setUserGroups(Collections.singleton("unrelated-group"));
+        RangerAccessCheckResponse daveResp = serviceREST.checkAccess("prod_mlflow", req, null);
+        assertTrue(daveResp.getResults().get(0).isAllowed());
     }
 
     @Test
