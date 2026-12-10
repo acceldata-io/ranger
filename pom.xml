@@ -300,6 +300,7 @@
                 <module>knox-agent</module>
                 <module>plugin-yarn</module>
                 <module>plugin-airflow</module>
+                <module>plugin-clickhouse</module>
                 <module>plugin-yunikorn</module>
                 <module>ranger-yunikorn-agent</module>
                 <module>ranger-airflow-authz-agent</module>
@@ -633,6 +634,7 @@
                 <module>knox-agent</module>
                 <module>plugin-yarn</module>
                 <module>plugin-airflow</module>
+                <module>plugin-clickhouse</module>
                 <module>plugin-yunikorn</module>
                 <module>ranger-yunikorn-agent</module>
                 <module>ranger-airflow-authz-agent</module>
@@ -715,6 +717,7 @@
                 <module>knox-agent</module>
                 <module>plugin-yarn</module>
                 <module>plugin-airflow</module>
+                <module>plugin-clickhouse</module>
                 <module>plugin-yunikorn</module>
                 <module>ranger-yunikorn-agent</module>
                 <module>ranger-airflow-authz-agent</module>
