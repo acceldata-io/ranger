@@ -4942,7 +4942,7 @@ public class ServiceREST {
 		RangerServiceDef  serviceDef    = policyAdmin.getServiceDef();
 		long              policyVersion = policyAdmin.getPolicyVersion();
 
-		Set<String> effectiveGroups = resolveAccessCheckUserGroups(user, accessCheckReq.getUserGroups());
+		Set<String> effectiveGroups = resolveAccessCheckUserGroups(user);
 		String      clientIp        = StringUtils.defaultIfBlank(accessCheckReq.getClientIPAddress(), fallbackClientIp);
 		String      clusterName     = StringUtils.isNotBlank(accessCheckReq.getClusterName())
 				? accessCheckReq.getClusterName().trim()
@@ -5059,11 +5059,8 @@ public class ServiceREST {
 		return RangerAdminConfig.getInstance().getBoolean("ranger.admin.access.check.audit.enabled", true);
 	}
 
-	Set<String> resolveAccessCheckUserGroups(String user, Set<String> requestGroups) {
+	Set<String> resolveAccessCheckUserGroups(String user) {
 		Set<String> groups = new HashSet<>();
-		if (CollectionUtils.isNotEmpty(requestGroups)) {
-			groups.addAll(requestGroups);
-		}
 		if (StringUtils.isBlank(user)) {
 			return groups;
 		}
@@ -5189,7 +5186,7 @@ public class ServiceREST {
 		summary.setClientIP(first.getClientIPAddress());
 		summary.setClusterName(first.getClusterName());
 		summary.setEventTime(first.getAccessTime() != null ? first.getAccessTime() : new Date());
-		summary.setAccessResult((short) (allowed > 0 ? 1 : 0));
+		summary.setAccessResult((short) (evaluated > 0 && allowed == evaluated ? 1 : 0));
 		summary.setPolicyId(sample != null ? sample.getPolicyId() : -1L);
 		summary.setPolicyVersion(policyVersion);
 		summary.setResourceType(serviceDef != null ? serviceDef.getName() : "resource");
