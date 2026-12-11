@@ -51,7 +51,7 @@
         <spotbugs.skip>true</spotbugs.skip>
         <rat.skip>true</rat.skip>
 
-        <jetty.version>${jetty-client.version}</jetty.version>
+        <jetty.version>9.4.58.v20250814</jetty.version>
         <log4j2.version>2.25.4</log4j2.version>
         <junit.version>5.10.2</junit.version>
         <mockito.version>5.11.0</mockito.version>
