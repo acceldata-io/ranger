@@ -72,12 +72,6 @@
         <java.version.required>1.8</java.version.required>
         <javac.source.version>1.8</javac.source.version>
         <javac.target.version>1.8</javac.target.version>
-        <!--
-          Many Ranger scripts historically use `ambari-python-wrap` (Ambari helper).
-          For local builds (and non-Ambari environments), default to python3.
-          You can override at build time with: -Dpython.command.invoker=ambari-python-wrap
-        -->
-        <python.command.invoker>python3</python.command.invoker>
         <distMgmtStagingId>apache.staging.https</distMgmtStagingId>
         <distMgmtStagingName>Apache Release Distribution Repository</distMgmtStagingName>
         <distMgmtStagingUrl>https://repository.apache.org/service/local/staging/deploy/maven2</distMgmtStagingUrl>
