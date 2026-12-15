@@ -55,6 +55,8 @@ final class PinotServiceTokens {
     static final String JARS_DIR         = "pinot-auth";
     static final String JARS_DIR_PROPERTY = "ranger.pinot.auth.jars.dir"; // tests, or a non-standard layout
     static final long   CHILD_TIMEOUT_SECONDS = 60;
+    // How long the child may take, in milliseconds (tests shorten it)
+    static volatile long childTimeoutMs = TimeUnit.SECONDS.toMillis(CHILD_TIMEOUT_SECONDS);
 
     private static ClassLoader loader;
     private static File        loaderDir;
@@ -189,39 +191,63 @@ final class PinotServiceTokens {
                 properties.store(in, null);
             }
 
-            // Standard error on its own thread: a full pipe would otherwise block the child
-            StringBuilder err    = new StringBuilder();
-            Thread        reader = new Thread(() -> {
-                try {
-                    err.append(read(process.getErrorStream()));
-                } catch (IOException ignored) {
-                    // the reason is then unknown
-                }
-            }, "pinot-service-token-stderr");
+            // Both outputs on threads of their own, the wait with its timeout on this thread: a read on a process pipe
+            // neither times out nor reacts to an interrupt, so the child must never be waited for through a read.
+            // Ranger Admin cancels a slow Test Connection or lookup by interrupting this thread; waitFor reacts to it
+            StringBuilder out       = new StringBuilder();
+            StringBuilder err       = new StringBuilder();
+            Thread        outReader = drain(process.getInputStream(), out, "pinot-service-token-stdout");
+            Thread        errReader = drain(process.getErrorStream(), err, "pinot-service-token-stderr");
 
-            reader.setDaemon(true);
-            reader.start();
-
-            String out = read(process.getInputStream());
-
-            reader.join(TimeUnit.SECONDS.toMillis(CHILD_TIMEOUT_SECONDS));
-
-            if (!process.waitFor(CHILD_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-                throw new IOException("Pinot service token (source " + source + "): no token within " + CHILD_TIMEOUT_SECONDS + " seconds");
+            if (!process.waitFor(childTimeoutMs, TimeUnit.MILLISECONDS)) {
+                throw new IOException("Pinot service token (source " + source + "): no token within " + TimeUnit.MILLISECONDS.toSeconds(childTimeoutMs) + " seconds");
             }
 
-            if (process.exitValue() != 0 || out.trim().isEmpty()) {
-                throw new IOException("Pinot service token (source " + source + "): " + lastLine(err.toString()));
+            // The child has exited: what is left in the pipes arrives at once
+            outReader.join(TimeUnit.SECONDS.toMillis(5));
+            errReader.join(TimeUnit.SECONDS.toMillis(5));
+
+            String token = text(out).trim();
+
+            if (process.exitValue() != 0 || token.isEmpty()) {
+                throw new IOException("Pinot service token (source " + source + "): " + lastLine(text(err)));
             }
 
-            return out.trim();
+            return token;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
 
             throw new IOException("Pinot service token (source " + source + "): interrupted", e);
         } finally {
-            process.destroy();
+            // Stops a child that hangs (timeout, interruption, failure); a no-op once it has exited
+            process.destroyForcibly();
         }
+    }
+
+    private static String text(StringBuilder sb) {
+        synchronized (sb) {
+            return sb.toString();
+        }
+    }
+
+    /** Reads a stream of the child to its end on a daemon thread. */
+    private static Thread drain(InputStream in, StringBuilder into, String name) {
+        Thread reader = new Thread(() -> {
+            try {
+                String text = read(in);
+
+                synchronized (into) {
+                    into.append(text);
+                }
+            } catch (IOException ignored) {
+                // the stream closed with the child: what was read is kept
+            }
+        }, name);
+
+        reader.setDaemon(true);
+        reader.start();
+
+        return reader;
     }
 
     private static String read(InputStream in) throws IOException {

@@ -43,6 +43,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -57,6 +58,9 @@ public class RangerServicePinotTest {
     private String       base;
     private final List<String> authorizations = new CopyOnWriteArrayList<>();
     private final List<String> databaseHeaders = new CopyOnWriteArrayList<>();
+    private final AtomicInteger tokenRequests  = new AtomicInteger();
+    private volatile String     issued         = "tok-1";  // what the token endpoint hands out
+    private volatile String     accepted       = BEARER;   // the bearer token the controller accepts
 
     @Before
     public void start() throws IOException {
@@ -95,8 +99,10 @@ public class RangerServicePinotTest {
         server.createContext("/oauth/token", exchange -> {
             String expected = "Basic " + Base64.getEncoder().encodeToString("ranger-lookup:csecret".getBytes(StandardCharsets.UTF_8));
 
+            tokenRequests.incrementAndGet();
+
             if (expected.equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
-                answer(exchange, 200, "{\"access_token\":\"tok-1\",\"expires_in\":300}");
+                answer(exchange, 200, "{\"access_token\":\"" + issued + "\",\"expires_in\":300}");
             } else {
                 answer(exchange, 401, "{\"error\":\"invalid_client\"}");
             }
@@ -168,6 +174,44 @@ public class RangerServicePinotTest {
         assertEquals(Boolean.FALSE, service(configs).validateConfig().get("connectivityStatus"));
     }
 
+    private Map<String, String> clientCredentials(String secret) {
+        Map<String, String> configs = new HashMap<>();
+
+        configs.put("controller.url", base);
+        configs.put("authentication.type", "oauth2");
+        configs.put("oauth2.token.url", base + "/oauth/token");
+        configs.put("oauth2.client.id", "ranger-lookup");
+        configs.put("oauth2.client.secret", secret);
+
+        return configs;
+    }
+
+    @Test
+    public void serviceTokenIsSharedByTestConnectionAndLookups() throws Exception {
+        // Ranger Admin creates a new service client for each Test Connection and each lookup
+        assertEquals(Boolean.TRUE, service(clientCredentials("csecret")).validateConfig().get("connectivityStatus"));
+        assertEquals(Arrays.asList("default", "sales", "hr"), service(clientCredentials("csecret")).lookupResource(lookup("database", "", Collections.<String, List<String>>emptyMap())));
+        assertEquals(Boolean.TRUE, service(clientCredentials("csecret")).validateConfig().get("connectivityStatus"));
+        assertEquals("one token for all of them", 1, tokenRequests.get());
+
+        assertEquals("another secret never gets the shared token", Boolean.FALSE, service(clientCredentials("bad")).validateConfig().get("connectivityStatus"));
+        assertEquals(2, tokenRequests.get());
+    }
+
+    @Test
+    public void revokedSharedTokenIsReplacedOnce() throws Exception {
+        assertEquals(Boolean.TRUE, service(clientCredentials("csecret")).validateConfig().get("connectivityStatus"));
+
+        // The provider revoked tok-1: the controller refuses it, the token endpoint now hands out tok-2
+        issued   = "tok-2";
+        accepted = "Bearer tok-2";
+        authorizations.clear();
+
+        assertEquals(Boolean.TRUE, service(clientCredentials("csecret")).validateConfig().get("connectivityStatus"));
+        assertEquals("the shared token refused once, then the new one", Arrays.asList(BEARER, "Bearer tok-2"), authorizations);
+        assertEquals(2, tokenRequests.get());
+    }
+
     @Test
     public void lookupDatabases() throws Exception {
         RangerServicePinot service = service(basic("secret"));
@@ -234,7 +278,7 @@ public class RangerServicePinotTest {
 
         authorizations.add(String.valueOf(auth));
 
-        if (BASIC.equals(auth) || BEARER.equals(auth)) {
+        if (BASIC.equals(auth) || accepted.equals(auth)) {
             return true;
         }
 
