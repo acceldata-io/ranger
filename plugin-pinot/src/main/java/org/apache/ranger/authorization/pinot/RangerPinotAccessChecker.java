@@ -216,7 +216,7 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
         }
 
         RangerAccessResourceImpl resource = resource(resourceType, database, table);
-        String                   key      = cacheTtlMs > 0 ? cacheKey(user, groups, resourceType, database, table, accessType) : null;
+        String                   key      = cacheTtlMs > 0 ? cacheKey(user, groups, resourceType, database, table, accessType, action) : null;
 
         if (key != null) {
             CachedDecision cached = cache.get(key);
@@ -249,7 +249,7 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
 
     @Override
     public List<String> getRowFilters(String user, Set<String> groups, String database, String table) {
-        String key = cacheTtlMs > 0 ? cacheKey(user, groups, RESOURCE_TABLE, database, table, ACCESS_QUERY) : null;
+        String key = cacheTtlMs > 0 ? cacheKey(user, groups, RESOURCE_TABLE, database, table, ACCESS_QUERY, ACTION_ROW_FILTER) : null;
 
         if (key != null) {
             CachedRowFilter cached = rowFilterCache.get(key);
@@ -334,8 +334,9 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
 
     // From the request's own values: RangerAccessResourceImpl.getAsString() is null until the policy engine has set
     // the service definition on the resource, i.e. before the first evaluation, which would make every resource share
-    // one key
-    private String cacheKey(String user, Set<String> groups, String resourceType, String database, String table, String accessType) {
+    // one key. The action is part of the key: the decision depends only on the access type, but audit filters can be
+    // written on actions, and a cached result carries its audit flag to the requests it answers
+    private String cacheKey(String user, Set<String> groups, String resourceType, String database, String table, String accessType, String action) {
         Set<String> sorted = groups != null ? new TreeSet<>(groups) : Collections.<String>emptySet();
         String      target;
 
@@ -347,7 +348,7 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
             target = "cluster:" + clusterName;
         }
 
-        return user + '\u0000' + sorted + '\u0000' + target + '\u0000' + accessType;
+        return user + '\u0000' + sorted + '\u0000' + target + '\u0000' + accessType + '\u0000' + StringUtils.defaultString(action, accessType);
     }
 
 

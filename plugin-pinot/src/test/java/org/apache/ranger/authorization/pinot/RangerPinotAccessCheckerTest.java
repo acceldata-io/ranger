@@ -30,6 +30,7 @@ import org.apache.ranger.plugin.model.RangerServiceDef;
 import org.apache.ranger.plugin.policyengine.RangerAccessRequest;
 import org.apache.ranger.plugin.policyengine.RangerAccessResult;
 import org.apache.ranger.plugin.policyengine.RangerAccessResultProcessor;
+import org.apache.ranger.plugin.policyengine.RangerPolicyEngine;
 import org.apache.ranger.plugin.service.RangerBasePlugin;
 import org.apache.ranger.plugin.util.ServicePolicies;
 import org.junit.Test;
@@ -190,6 +191,33 @@ public class RangerPinotAccessCheckerTest {
     }
 
     @Test
+    public void defaultAuditFilterSkipsAllowedMetadataReadsOnly() {
+        Counting                 audit   = new Counting();
+        RangerPinotAccessChecker checker = new RangerPinotAccessChecker(plugin(policies(), defaultAuditFilters()), audit, "pinot", 0);
+
+        // Pinot sends the fine-grained action as the action and the Ranger access type as the access type
+        assertTrue(checker.checkAccess("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "read_metadata", "GetTable").getKey());
+        assertTrue(checker.checkAccess("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "query", "Query").getKey());
+        assertFalse(checker.checkAccess("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "customers", "read_metadata", "GetSchema").getKey());
+        assertEquals("allowed metadata read not audited; query and denial audited", Arrays.asList("GetTable=false", "Query=true", "GetSchema=true"), audit.audited);
+    }
+
+    @Test
+    public void cachedAuditFlagIsKeptPerAction() {
+        Counting                 audit   = new Counting();
+        CountingPlugin           plugin  = plugin(policies(), "[ {'actions':['GetHealth'], 'isAudited': false} ]");
+        RangerPinotAccessChecker checker = new RangerPinotAccessChecker(plugin, audit, "pinot", 60_000);
+
+        for (int i = 0; i < 2; i++) {
+            checker.checkAccess("admin", groups(), PinotAccessChecker.RESOURCE_CLUSTER, null, null, "read_metadata", "GetHealth");
+            checker.checkAccess("admin", groups(), PinotAccessChecker.RESOURCE_CLUSTER, null, null, "read_metadata", "GetInstance");
+        }
+
+        assertEquals("one evaluation per action, then from the cache", 2, plugin.evaluations.get());
+        assertEquals("an action filter keeps its own flag for cached answers", Arrays.asList("GetHealth=false", "GetInstance=true", "GetHealth=false", "GetInstance=true"), audit.audited);
+    }
+
+    @Test
     public void cachedDecisionsAreKeptPerResource() {
         RangerPinotAccessChecker checker = checker(policies(), 60_000, new Counting());
 
@@ -293,7 +321,26 @@ public class RangerPinotAccessCheckerTest {
     }
 
     private static CountingPlugin plugin(List<RangerPolicy> policies) {
+        return plugin(policies, null);
+    }
+
+    /** The default audit filters of the service definition, as Ranger Admin sets them on a new service. */
+    static String defaultAuditFilters() {
+        for (RangerServiceDef.RangerServiceConfigDef config : serviceDef().getConfigs()) {
+            if (RangerPolicyEngine.PLUGIN_AUDIT_FILTER.equals(config.getName())) {
+                return config.getDefaultValue();
+            }
+        }
+
+        throw new AssertionError("no default audit filters in the service definition");
+    }
+
+    private static CountingPlugin plugin(List<RangerPolicy> policies, String auditFilters) {
         ServicePolicies servicePolicies = new ServicePolicies();
+
+        if (auditFilters != null) {
+            servicePolicies.setServiceConfig(Collections.singletonMap(RangerPolicyEngine.PLUGIN_AUDIT_FILTER, auditFilters));
+        }
 
         servicePolicies.setServiceName(SERVICE);
         servicePolicies.setServiceDef(serviceDef());
@@ -384,11 +431,13 @@ public class RangerPinotAccessCheckerTest {
         final AtomicInteger count   = new AtomicInteger();
         final List<String>  actions = new CopyOnWriteArrayList<>();
         final List<String>  filters = new CopyOnWriteArrayList<>();
+        final List<String>  audited = new CopyOnWriteArrayList<>();
 
         @Override
         public void processResult(RangerAccessResult result) {
             count.incrementAndGet();
             actions.add(result.getAccessRequest().getAction());
+            audited.add(result.getAccessRequest().getAction() + "=" + result.getIsAudited());
             if (result.isRowFilterEnabled()) {
                 filters.add(result.getAccessRequest().getUser() + " " + result.getFilterExpr() + " policy " + result.getPolicyId());
             }
