@@ -37,6 +37,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
@@ -88,6 +89,7 @@ public class PinotServiceTokensTest {
 
     @Before
     public void start() throws IOException {
+        PinotAdminClient.clearTokens(); // every test fetches its own token: the same settings would share one
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
 
         // A controller: /health is public, everything else needs the token of the stand-in source
@@ -172,6 +174,58 @@ public class PinotServiceTokensTest {
         } finally {
             System.setProperty(PinotServiceTokens.JARS_DIR_PROPERTY, dir);
         }
+    }
+
+    /** A stand-in Java that never answers and keeps its output open, like a child stuck on its provider. */
+    private static String hangingJavaHome() throws IOException {
+        File home = Files.createTempDirectory("hanging-java").toFile();
+        File java = new File(new File(home, "bin"), "java");
+
+        assertTrue(java.getParentFile().mkdirs());
+        Files.write(java.toPath(), "#!/bin/sh\nexec sleep 300\n".getBytes(StandardCharsets.UTF_8));
+        assertTrue(java.setExecutable(true));
+
+        return home.getAbsolutePath();
+    }
+
+    @Test(timeout = 20_000) // a child that is waited for through a read hangs the test instead
+    public void hangingChildEndsAtTheTimeout() throws IOException {
+        long saved = PinotServiceTokens.childTimeoutMs;
+
+        PinotServiceTokens.childTimeoutMs = 1000;
+
+        try {
+            long start = System.nanoTime();
+
+            PinotServiceTokens.fetchInChildProcess(jarsDir, PinotAdminClient.sourceSettings(javaSource("s3cret")), hangingJavaHome(), "java");
+            fail("token from a child that never answers");
+        } catch (IOException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("no token within 1 seconds"));
+        } finally {
+            PinotServiceTokens.childTimeoutMs = saved;
+        }
+    }
+
+    @Test(timeout = 20_000) // a child that is waited for through a read hangs the test instead
+    public void interruptedWaitEndsAtOnce() throws Exception {
+        // Ranger Admin cancels a slow Test Connection or lookup by interrupting its thread
+        String                       javaHome = hangingJavaHome();
+        AtomicReference<IOException> failure  = new AtomicReference<>();
+        Thread                       caller   = new Thread(() -> {
+            try {
+                PinotServiceTokens.fetchInChildProcess(jarsDir, PinotAdminClient.sourceSettings(javaSource("s3cret")), javaHome, "java");
+            } catch (IOException e) {
+                failure.set(e);
+            }
+        });
+
+        caller.start();
+        Thread.sleep(500);
+        caller.interrupt();
+        caller.join(5000);
+
+        assertFalse("still waiting for the child after the interrupt", caller.isAlive());
+        assertTrue(String.valueOf(failure.get()), failure.get() != null && failure.get().getMessage().endsWith("interrupted"));
     }
 
     @Test
