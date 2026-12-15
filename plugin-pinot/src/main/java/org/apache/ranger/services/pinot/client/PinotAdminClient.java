@@ -122,7 +122,7 @@ public class PinotAdminClient {
         this.password     = configs.get(CONFIG_PASSWORD) != null ? PasswordUtils.getDecryptPassword(configs.get(CONFIG_PASSWORD)) : null;
         this.tokenUrl     = StringUtils.trimToNull(configs.get(CONFIG_OAUTH2_TOKEN_URL));
         this.clientId     = StringUtils.trimToNull(configs.get(CONFIG_OAUTH2_CLIENT_ID));
-        this.clientSecret = configs.get(CONFIG_OAUTH2_CLIENT_SECRET);
+        this.clientSecret = clientSecret(configs);
         this.scope        = StringUtils.trimToNull(configs.get(CONFIG_OAUTH2_SCOPE));
         this.source       = StringUtils.defaultIfBlank(configs.get(CONFIG_OAUTH2_SOURCE), SOURCE_CLIENT_CREDENTIALS).trim();
         this.javaHome     = StringUtils.trimToNull(configs.get(CONFIG_OAUTH2_SOURCE_JAVA_HOME));
@@ -143,7 +143,7 @@ public class PinotAdminClient {
                 }
 
                 if (tokenUrl == null || clientId == null || StringUtils.isEmpty(clientSecret)) {
-                    throw new IllegalArgumentException("'" + CONFIG_OAUTH2_TOKEN_URL + "', '" + CONFIG_OAUTH2_CLIENT_ID + "' and '" + CONFIG_OAUTH2_CLIENT_SECRET + "' are required for OAuth 2.0");
+                    throw new IllegalArgumentException("'" + CONFIG_OAUTH2_TOKEN_URL + "', '" + CONFIG_OAUTH2_CLIENT_ID + "' and the client secret ('" + CONFIG_PASSWORD + "') are required for OAuth 2.0");
                 }
                 break;
             default:
@@ -272,11 +272,24 @@ public class PinotAdminClient {
         putIfNotBlank(ret, "client.id", configs.get(CONFIG_OAUTH2_CLIENT_ID));
         putIfNotBlank(ret, "scope", configs.get(CONFIG_OAUTH2_SCOPE));
 
-        if (StringUtils.isNotEmpty(configs.get(CONFIG_OAUTH2_CLIENT_SECRET))) {
-            ret.put("client.secret", configs.get(CONFIG_OAUTH2_CLIENT_SECRET));
+        String secret = clientSecret(configs);
+
+        if (StringUtils.isNotEmpty(secret)) {
+            ret.put("client.secret", secret);
         }
 
         return ret;
+    }
+
+    /**
+     * The OAuth 2.0 client secret: the service's "password" setting, which Ranger Admin stores encrypted and answers
+     * masked (it does so only for the setting named "password"); "oauth2.client.secret", in clear text in Ranger, is
+     * still read for services set up before.
+     */
+    static String clientSecret(Map<String, String> configs) {
+        String password = configs.get(CONFIG_PASSWORD);
+
+        return StringUtils.isNotEmpty(password) ? PasswordUtils.getDecryptPassword(password) : configs.get(CONFIG_OAUTH2_CLIENT_SECRET);
     }
 
     private static void putIfNotBlank(Map<String, String> map, String key, String value) {

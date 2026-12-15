@@ -187,6 +187,29 @@ public class RangerServicePinotTest {
     }
 
     @Test
+    public void clientSecretInThePasswordSettingAsRangerAdminStoresIt() throws Exception {
+        // Ranger Admin encrypts and masks only the setting named "password": the client secret belongs there
+        Map<String, String> configs = clientCredentials("csecret");
+
+        configs.remove("oauth2.client.secret");
+        configs.put("password", PasswordUtils.encryptPassword("csecret"));
+        assertEquals(Boolean.TRUE, service(configs).validateConfig().get("connectivityStatus"));
+
+        configs.put("oauth2.token.url", base + "/oauth/token?plain"); // another token setting: not the shared token
+        configs.put("password", "csecret");
+        assertEquals(Boolean.TRUE, service(configs).validateConfig().get("connectivityStatus"));
+        assertEquals(2, tokenRequests.get());
+    }
+
+    @Test
+    public void passwordSettingWinsOverTheOldClientSecretSetting() throws Exception {
+        Map<String, String> configs = clientCredentials("stale-secret");
+
+        configs.put("password", "csecret");
+        assertEquals(Boolean.TRUE, service(configs).validateConfig().get("connectivityStatus"));
+    }
+
+    @Test
     public void serviceTokenIsSharedByTestConnectionAndLookups() throws Exception {
         // Ranger Admin creates a new service client for each Test Connection and each lookup
         assertEquals(Boolean.TRUE, service(clientCredentials("csecret")).validateConfig().get("connectivityStatus"));

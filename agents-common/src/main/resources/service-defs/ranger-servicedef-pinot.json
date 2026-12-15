@@ -222,7 +222,7 @@
       "validationRegEx": "",
       "validationMessage": "",
       "uiHint": "",
-      "label": "Password"
+      "label": "Password (Basic) or OAuth 2.0 client secret"
     },
     {
       "itemId": 5,
@@ -252,7 +252,7 @@
       "validationRegEx": "",
       "validationMessage": "",
       "uiHint": "",
-      "label": "OAuth 2.0 client secret"
+      "label": "OAuth 2.0 client secret (not encrypted: use Password instead)"
     },
     {
       "itemId": 8,

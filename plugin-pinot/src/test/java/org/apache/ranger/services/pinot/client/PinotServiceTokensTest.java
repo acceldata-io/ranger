@@ -20,6 +20,7 @@
 package org.apache.ranger.services.pinot.client;
 
 import com.sun.net.httpserver.HttpServer;
+import org.apache.ranger.plugin.util.PasswordUtils;
 import org.junit.After;
 import org.junit.AfterClass;
 import org.junit.Before;
@@ -186,6 +187,18 @@ public class PinotServiceTokensTest {
         assertTrue(java.setExecutable(true));
 
         return home.getAbsolutePath();
+    }
+
+    @Test
+    public void tokenSourceGetsTheClientSecretFromThePasswordSetting() throws Exception {
+        Map<String, String> configs = javaSource(null);
+
+        configs.remove(PinotAdminClient.CONFIG_OAUTH2_CLIENT_SECRET);
+        configs.put(PinotAdminClient.CONFIG_PASSWORD, PasswordUtils.encryptPassword("s3cret"));
+        assertEquals("s3cret", PinotAdminClient.sourceSettings(configs).get("client.secret"));
+
+        new PinotAdminClient(configs).testConnection(); // the stand-in source accepts s3cret only
+        assertTrue(authorizations.contains("Bearer tok-1"));
     }
 
     @Test(timeout = 20_000) // a child that is waited for through a read hangs the test instead
