@@ -283,7 +283,7 @@
       "validationMessage": "",
       "uiHint": "",
       "label": "Ranger Default Audit Filters",
-      "defaultValue": "[ {'accessResult': 'DENIED', 'isAudited': true}, {'actions':['read_metadata'], 'isAudited': false} ]"
+      "defaultValue": "[ {'accessResult': 'DENIED', 'isAudited': true}, {'accessTypes':['read_metadata'], 'isAudited': false} ]"
     },
     {
       "itemId": 11,
