@@ -24,6 +24,7 @@ import org.apache.hadoop.fs.CommonConfigurationKeysPublic;
 import org.apache.hadoop.security.UserGroupInformation;
 import org.apache.ranger.authorization.hadoop.config.RangerPluginConfig;
 import org.apache.ranger.plugin.audit.RangerDefaultAuditHandler;
+import org.apache.ranger.plugin.model.RangerServiceDef;
 import org.apache.ranger.plugin.policyengine.RangerAccessRequestImpl;
 import org.apache.ranger.plugin.policyengine.RangerAccessResourceImpl;
 import org.apache.ranger.plugin.policyengine.RangerAccessResult;
@@ -222,7 +223,7 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
             CachedDecision cached = cache.get(key);
 
             if (cached != null && cached.expiresAt > System.currentTimeMillis()) {
-                audit(cached.result, request(user, groups, resource(resourceType, database, table), accessType, action));
+                audit(cached.result, request(user, groups, resource, accessType, action));
                 return cached.decision;
             }
         }
@@ -233,7 +234,7 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
         if (result != null && result.getIsAllowed()) {
             ret = decision(true, "Ranger policy " + result.getPolicyId());
         } else {
-            ret = decision(false, "no Ranger policy allows " + accessType + " on " + resource.getAsString());
+            ret = decision(false, "no Ranger policy allows " + accessType + " on " + describe(resource, resourceType, database, table));
         }
 
         if (key != null) {
@@ -315,7 +316,40 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
             resource.setValue(RESOURCE_CLUSTER, clusterName);
         }
 
+        // The audit record takes its resource type and path from the resource (getLeafName, getAsString), which need
+        // the service definition. The policy engine sets it when it evaluates; answers from the caches skip that, so
+        // every resource carries it from the start
+        RangerServiceDef serviceDef = plugin != null ? plugin.getServiceDef() : null;
+
+        if (serviceDef != null) {
+            resource.setServiceDef(serviceDef);
+        }
+
         return resource;
+    }
+
+    /** The resource as Ranger names it, or from the request's own values before any policies were downloaded. */
+    private String describe(RangerAccessResourceImpl resource, String resourceType, String database, String table) {
+        String ret = resource.getAsString();
+
+        if (ret == null) {
+            String db = StringUtils.defaultIfBlank(database, DEFAULT_DATABASE);
+
+            ret = RESOURCE_TABLE.equals(resourceType) ? db + "/" + table : RESOURCE_DATABASE.equals(resourceType) ? db : clusterName;
+        }
+
+        return ret;
+    }
+
+    /** The cached result's service definition on the request's resource when the plug-in has none (no policies yet). */
+    private static void withServiceDef(RangerAccessRequestImpl request, RangerAccessResult cached) {
+        if (request.getResource() instanceof RangerAccessResourceImpl && cached.getServiceDef() != null) {
+            RangerAccessResourceImpl resource = (RangerAccessResourceImpl) request.getResource();
+
+            if (resource.getServiceDef() == null) {
+                resource.setServiceDef(cached.getServiceDef());
+            }
+        }
     }
 
     private RangerAccessRequestImpl request(String user, Set<String> groups, RangerAccessResourceImpl resource, String accessType, String action) {
@@ -360,6 +394,8 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
             return;
         }
 
+        withServiceDef(request, cached);
+
         RangerAccessResult replay = new RangerAccessResult(cached.getPolicyType(), cached.getServiceName(), cached.getServiceDef(), request);
 
         replay.setAccessResultFrom(cached);
@@ -372,6 +408,8 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
         if (auditHandler == null) {
             return;
         }
+
+        withServiceDef(request, cached);
 
         RangerAccessResult replay = new RangerAccessResult(cached.getPolicyType(), cached.getServiceName(), cached.getServiceDef(), request);
 

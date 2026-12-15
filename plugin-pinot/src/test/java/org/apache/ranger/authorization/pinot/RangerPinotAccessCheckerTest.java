@@ -20,6 +20,8 @@ package org.apache.ranger.authorization.pinot;
 
 import org.apache.ranger.authorization.hadoop.config.RangerPluginConfig;
 import org.apache.ranger.authorization.utils.JsonUtils;
+import org.apache.ranger.audit.model.AuthzAuditEvent;
+import org.apache.ranger.plugin.audit.RangerDefaultAuditHandler;
 import org.apache.ranger.plugin.model.RangerPolicy;
 import org.apache.ranger.plugin.model.RangerPolicy.RangerPolicyItem;
 import org.apache.ranger.plugin.model.RangerPolicy.RangerPolicyItemAccess;
@@ -215,6 +217,29 @@ public class RangerPinotAccessCheckerTest {
 
         assertEquals("one evaluation per action, then from the cache", 2, plugin.evaluations.get());
         assertEquals("an action filter keeps its own flag for cached answers", Arrays.asList("GetHealth=false", "GetInstance=true", "GetHealth=false", "GetInstance=true"), audit.audited);
+    }
+
+    @Test
+    public void cachedAnswersAuditTheSameResourceAsEvaluatedOnes() {
+        Capturing                audit   = new Capturing();
+        RangerPinotAccessChecker checker = new RangerPinotAccessChecker(plugin(policies()), audit, "pinot", 60_000);
+
+        for (int i = 0; i < 2; i++) { // evaluated, then from the cache
+            table(checker, "alice", groups("analysts"), "default", "orders", "query");
+            checker.getRowFilters("alice", groups("analysts"), "default", "orders");
+            checker.checkAccess("admin", groups(), PinotAccessChecker.RESOURCE_CLUSTER, null, null, "manage_cluster_config", "a");
+        }
+
+        assertEquals(Arrays.asList("table default/orders", "table default/orders", "cluster pinot",
+                "table default/orders", "table default/orders", "cluster pinot"), audit.resources);
+    }
+
+    @Test
+    public void denialReasonNamesTheResourceBeforePoliciesArrive() {
+        RangerPinotAccessChecker checker = new RangerPinotAccessChecker(new CountingPlugin(new RangerPluginConfig("pinot", SERVICE, "pinot", null, null, null)), null, "pinot", 0);
+
+        assertEquals("no Ranger policy allows query on default/orders",
+                checker.checkAccess("alice", groups(), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "query", "Query").getValue());
     }
 
     @Test
@@ -448,6 +473,16 @@ public class RangerPinotAccessCheckerTest {
             for (RangerAccessResult result : results) {
                 processResult(result);
             }
+        }
+    }
+
+    /** Ranger's own audit handler, keeping the audit events it would write (resource type and path). */
+    static final class Capturing extends RangerDefaultAuditHandler {
+        final List<String> resources = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void logAuthzAudit(AuthzAuditEvent event) {
+            resources.add(event.getResourceType() + " " + event.getResourcePath());
         }
     }
 }
