@@ -167,32 +167,6 @@
     </property>
 
 
-    <!-- pinot audit provider configuration -->
-    <property>
-        <name>xasecure.audit.pinot.is.enabled</name>
-        <value>false</value>
-    </property>
-
-    <property>
-        <name>xasecure.audit.pinot.async.max.queue.size</name>
-        <value>1</value>
-    </property>
-
-    <property>
-        <name>xasecure.audit.pinot.async.max.flush.interval.ms</name>
-        <value>1000</value>
-    </property>
-
-    <property>
-        <name>xasecure.audit.pinot.broker_list</name>
-        <value>localhost:9092</value>
-    </property>
-
-    <property>
-        <name>xasecure.audit.pinot.topic_name</name>
-        <value>ranger_audits</value>
-    </property>
-
     <!-- Ranger audit provider configuration -->
     <property>
         <name>xasecure.audit.solr.is.enabled</name>
