@@ -96,6 +96,17 @@ public class RangerPinotPlugin implements PinotAccessChecker {
     }
 
     @Override
+    public void auditDenied(String user, Set<String> groups, String resourceType, String database, String table, String accessType, String action, String reason) {
+        classLoader.activate();
+
+        try {
+            impl.auditDenied(user, groups, resourceType, database, table, accessType, action, reason);
+        } finally {
+            classLoader.deactivate();
+        }
+    }
+
+    @Override
     public void close() {
         classLoader.activate();
 
