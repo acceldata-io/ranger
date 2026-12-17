@@ -261,6 +261,97 @@ public class RangerPinotAccessCheckerTest {
         assertFalse(table(checker, "alice", groups("analysts"), "default", "customers", "query"));
     }
 
+    @Test
+    public void rowFilteredUserIsDeniedTableDataOutsideTheBroker() {
+        Recording                audit   = new Recording();
+        RangerPinotAccessChecker checker = checker(policies(), 0, audit);
+
+        // alice's access policy allows query and manage_segments on default.orders, and a row filter applies to her
+        Map.Entry<Boolean, String> server   = checker.checkAccess("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "query", "ServerDataAccess");
+        Map.Entry<Boolean, String> download = checker.checkAccess("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "manage_segments", "DownloadSegment");
+
+        assertFalse(server.getKey());
+        assertFalse(download.getKey());
+        assertTrue(server.getValue(), server.getValue().startsWith("row filters apply to this user on default/orders (Ranger policy 5)"));
+        assertTrue(download.getValue(), download.getValue().endsWith("not with DownloadSegment"));
+        // one audit per request, denied, naming the row filter policy and the reason; no row filter audit
+        assertEquals(Arrays.asList("ServerDataAccess denied audited policy 5", "DownloadSegment denied audited policy 5"), audit.events);
+        assertEquals(Arrays.asList(server.getValue(), download.getValue()), audit.reasons);
+    }
+
+    @Test
+    public void unfilteredUserGetsTableDataOutsideTheBroker() {
+        Recording                audit   = new Recording();
+        RangerPinotAccessChecker checker = checker(policies(), 0, audit);
+
+        assertEquals("Ranger policy 2", checker.checkAccess("bob", groups(), PinotAccessChecker.RESOURCE_TABLE, "sales", "orders", "query", "ServerDataAccess").getValue());
+        assertFalse("no access policy: denied as before", checker.checkAccess("bob", groups(), PinotAccessChecker.RESOURCE_TABLE, "sales", "orders", "manage_segments", "DownloadSegment").getKey());
+        assertEquals(Arrays.asList("ServerDataAccess allowed audited policy 2", "DownloadSegment denied audited policy -1"), audit.events);
+    }
+
+    @Test
+    public void cachedDataAccessDecisionsAuditTheSameOutcome() {
+        Recording                audit   = new Recording();
+        CountingPlugin           plugin  = plugin(policies());
+        RangerPinotAccessChecker checker = new RangerPinotAccessChecker(plugin, audit, "pinot", 60_000);
+
+        for (int i = 0; i < 3; i++) {
+            assertFalse(checker.checkAccess("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "query", "ServerDataAccess").getKey());
+            assertTrue(checker.checkAccess("bob", groups(), PinotAccessChecker.RESOURCE_TABLE, "sales", "orders", "query", "ServerDataAccess").getKey());
+        }
+
+        assertEquals("evaluated once per user, then from the cache", 2, plugin.evaluations.get());
+        assertEquals("row filters evaluated once per user, then from the cache", 2, plugin.rowFilterEvaluations.get());
+        assertEquals(Arrays.asList("ServerDataAccess denied audited policy 5", "ServerDataAccess allowed audited policy 2",
+                "ServerDataAccess denied audited policy 5", "ServerDataAccess allowed audited policy 2",
+                "ServerDataAccess denied audited policy 5", "ServerDataAccess allowed audited policy 2"), audit.events);
+        assertTrue(audit.reasons.get(4), audit.reasons.get(4).startsWith("row filters apply to this user"));
+    }
+
+    @Test
+    public void otherActionsOfARowFilteredUserAreUnaffected() {
+        Recording                audit   = new Recording();
+        CountingPlugin           plugin  = plugin(policies());
+        RangerPinotAccessChecker checker = new RangerPinotAccessChecker(plugin, audit, "pinot", 0);
+
+        assertTrue("queries go through the broker, which applies the filter", checker.checkAccess("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "query", "Query").getKey());
+        assertTrue(checker.checkAccess("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "manage_segments", "GetSegment").getKey());
+        assertTrue("database request: no table rows", checker.checkAccess("bob", groups(), PinotAccessChecker.RESOURCE_DATABASE, "sales", null, "query", "ServerDataAccess").getKey());
+        assertEquals("row filters not evaluated for other actions", 0, plugin.rowFilterEvaluations.get());
+        assertEquals(Arrays.asList("Query allowed audited policy 1", "GetSegment allowed audited policy 1", "ServerDataAccess allowed audited policy 2"), audit.events);
+    }
+
+    @Test
+    public void dataAccessIsDeniedWhenRowFiltersCannotBeRead() {
+        Recording                audit   = new Recording();
+        CountingPlugin           plugin  = plugin(policies());
+        RangerPinotAccessChecker checker = new RangerPinotAccessChecker(plugin, audit, "pinot", 60_000);
+
+        plugin.failRowFilters = true;
+
+        for (int i = 0; i < 2; i++) {
+            Map.Entry<Boolean, String> ret = checker.checkAccess("bob", groups(), PinotAccessChecker.RESOURCE_TABLE, "sales", "orders", "query", "ServerDataAccess");
+
+            assertFalse(ret.getKey());
+            assertEquals("row filters could not be read", ret.getValue());
+        }
+
+        assertEquals("a failure is not cached", 2, plugin.rowFilterEvaluations.get());
+        assertEquals(Arrays.asList("ServerDataAccess denied audited policy -1", "ServerDataAccess denied audited policy -1"), audit.events);
+
+        plugin.failRowFilters = false;
+        assertTrue(checker.checkAccess("bob", groups(), PinotAccessChecker.RESOURCE_TABLE, "sales", "orders", "query", "ServerDataAccess").getKey());
+    }
+
+    @Test
+    public void rowFilterDenialIsAuditedWithTheDefaultAuditFilters() {
+        Recording                audit   = new Recording();
+        RangerPinotAccessChecker checker = new RangerPinotAccessChecker(plugin(policies(), defaultAuditFilters()), audit, "pinot", 0);
+
+        assertFalse(checker.checkAccess("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "read_metadata", "ServerDataAccess").getKey());
+        assertEquals("a read_metadata denial is audited, unlike a read_metadata grant", Collections.singletonList("ServerDataAccess denied audited policy 5"), audit.events);
+    }
+
     @Test(expected = IllegalStateException.class)
     public void initNeedsTheRangerFilesOnTheClassPath() {
         new RangerPinotAccessChecker().init(Collections.<String, String>emptyMap());
@@ -383,6 +474,7 @@ public class RangerPinotAccessCheckerTest {
     static final class CountingPlugin extends RangerBasePlugin {
         final AtomicInteger evaluations          = new AtomicInteger();
         final AtomicInteger rowFilterEvaluations = new AtomicInteger();
+        volatile boolean    failRowFilters;
 
         CountingPlugin(RangerPluginConfig config) {
             super(config);
@@ -397,6 +489,9 @@ public class RangerPinotAccessCheckerTest {
         @Override
         public RangerAccessResult evalRowFilterPolicies(RangerAccessRequest request, RangerAccessResultProcessor processor) {
             rowFilterEvaluations.incrementAndGet();
+            if (failRowFilters) {
+                throw new IllegalStateException("row filter evaluation failed");
+            }
             return super.evalRowFilterPolicies(request, processor);
         }
     }
@@ -404,7 +499,7 @@ public class RangerPinotAccessCheckerTest {
     private static List<RangerPolicy> policies() {
         List<RangerPolicy> ret = new ArrayList<>();
 
-        ret.add(access(1, resources("database", "default", "table", "orders"), Collections.<String>emptyList(), Collections.singletonList("analysts"), "query", "read_metadata"));
+        ret.add(access(1, resources("database", "default", "table", "orders"), Collections.<String>emptyList(), Collections.singletonList("analysts"), "query", "read_metadata", "manage_segments"));
         ret.add(access(2, resources("database", "sales", "table", "*"), Collections.singletonList("bob"), Collections.<String>emptyList(), "query"));
         ret.add(access(3, resources("database", "sales", "table", "*"), Collections.singletonList("carol"), Collections.<String>emptyList(), "manage_database"));
         ret.add(access(4, resources("cluster", "*"), Collections.singletonList("admin"), Collections.<String>emptyList(), "all"));
@@ -466,6 +561,25 @@ public class RangerPinotAccessCheckerTest {
             if (result.isRowFilterEnabled()) {
                 filters.add(result.getAccessRequest().getUser() + " " + result.getFilterExpr() + " policy " + result.getPolicyId());
             }
+        }
+
+        @Override
+        public void processResults(Collection<RangerAccessResult> results) {
+            for (RangerAccessResult result : results) {
+                processResult(result);
+            }
+        }
+    }
+
+    /** The results the audit handler receives: action, decision, audit flag, policy, and reason. */
+    static final class Recording implements RangerAccessResultProcessor {
+        final List<String> events  = new CopyOnWriteArrayList<>();
+        final List<String> reasons = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void processResult(RangerAccessResult result) {
+            events.add(result.getAccessRequest().getAction() + (result.getIsAllowed() ? " allowed" : " denied") + (result.getIsAudited() ? " audited" : " not-audited") + " policy " + result.getPolicyId());
+            reasons.add(result.getReason());
         }
 
         @Override
