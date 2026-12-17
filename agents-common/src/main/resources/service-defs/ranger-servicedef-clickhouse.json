@@ -22,7 +22,7 @@
       "matcher": "org.apache.ranger.plugin.resourcematcher.RangerDefaultResourceMatcher",
       "matcherOptions": {
         "wildCard": true,
-        "ignoreCase": true
+        "ignoreCase": false
       },
       "validationRegEx": "",
       "validationMessage": "",
@@ -45,7 +45,7 @@
       "matcher": "org.apache.ranger.plugin.resourcematcher.RangerDefaultResourceMatcher",
       "matcherOptions": {
         "wildCard": true,
-        "ignoreCase": true
+        "ignoreCase": false
       },
       "validationRegEx": "",
       "validationMessage": "",
@@ -68,7 +68,7 @@
       "matcher": "org.apache.ranger.plugin.resourcematcher.RangerDefaultResourceMatcher",
       "matcherOptions": {
         "wildCard": true,
-        "ignoreCase": true
+        "ignoreCase": false
       },
       "validationRegEx": "",
       "validationMessage": "",
@@ -114,7 +114,7 @@
       "matcher": "org.apache.ranger.plugin.resourcematcher.RangerDefaultResourceMatcher",
       "matcherOptions": {
         "wildCard": true,
-        "ignoreCase": true
+        "ignoreCase": false
       },
       "validationRegEx": "",
       "validationMessage": "",
@@ -137,7 +137,7 @@
       "matcher": "org.apache.ranger.plugin.resourcematcher.RangerDefaultResourceMatcher",
       "matcherOptions": {
         "wildCard": true,
-        "ignoreCase": true
+        "ignoreCase": false
       },
       "validationRegEx": "",
       "validationMessage": "",
@@ -160,7 +160,7 @@
       "matcher": "org.apache.ranger.plugin.resourcematcher.RangerDefaultResourceMatcher",
       "matcherOptions": {
         "wildCard": true,
-        "ignoreCase": true
+        "ignoreCase": false
       },
       "validationRegEx": "",
       "validationMessage": "",
@@ -245,7 +245,7 @@
       "name": "username",
       "type": "string",
       "mandatory": true,
-      "defaultValue": "default",
+      "defaultValue": "",
       "validationRegEx": "",
       "validationMessage": "",
       "uiHint": "",
@@ -278,7 +278,7 @@
       "name": "jdbc.url",
       "type": "string",
       "mandatory": true,
-      "defaultValue": "jdbc:clickhouse://localhost:8123/default",
+      "defaultValue": "",
       "validationRegEx": "",
       "validationMessage": "",
       "uiHint": "",
