@@ -352,6 +352,140 @@ public class RangerPinotAccessCheckerTest {
         assertEquals("a read_metadata denial is audited, unlike a read_metadata grant", Collections.singletonList("ServerDataAccess denied audited policy 5"), audit.events);
     }
 
+    @Test
+    public void rowFilterDenialCarriesItsReasonAsRequestData() {
+        Events                   audit   = new Events();
+        CountingPlugin           plugin  = plugin(policies());
+        RangerPinotAccessChecker checker = new RangerPinotAccessChecker(plugin, audit, "pinot", 60_000);
+
+        String reason = null;
+
+        for (int i = 0; i < 2; i++) { // evaluated, then from the cache
+            reason = checker.checkAccess("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "query", "ServerDataAccess").getValue();
+            checker.checkAccess("bob", groups(), PinotAccessChecker.RESOURCE_TABLE, "sales", "orders", "query", "ServerDataAccess");
+        }
+
+        String denied  = "alice query ServerDataAccess table default/orders result=0 policy=5 data=" + reason;
+        String allowed = "bob query ServerDataAccess table sales/orders result=1 policy=2 data=null";
+
+        assertTrue(reason, reason.startsWith("row filters apply to this user on default/orders"));
+        assertEquals(Arrays.asList(denied, allowed, denied, allowed), audit.events);
+
+        audit.events.clear();
+        plugin.failRowFilters = true;
+        checker.checkAccess("bob", groups(), PinotAccessChecker.RESOURCE_TABLE, "sales", "web", "query", "ServerDataAccess");
+        assertEquals(Collections.singletonList("bob query ServerDataAccess table sales/web result=0 policy=-1 data=row filters could not be read"), audit.events);
+    }
+
+    @Test
+    public void refusalByPinotIsAuditedAsOneDenial() {
+        Events                   audit   = new Events();
+        CountingPlugin           plugin  = plugin(policies());
+        RangerPinotAccessChecker checker = new RangerPinotAccessChecker(plugin, audit, "pinot", 0);
+        String                   reason  = "row filters apply to table orders, which a query of logical table all_orders cannot apply";
+
+        assertTrue("the access check allowed the query", table(checker, "alice", groups("analysts"), "default", "orders", "query"));
+        audit.events.clear();
+
+        checker.auditDenied("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "query", "LogicalTableQuery", reason);
+
+        // one Ranger audit event: denied, on the table, alice's row filter policy, Pinot's reason as request data
+        // (the event's action field holds the access type, its access type field the action)
+        assertEquals(Collections.singletonList("alice query LogicalTableQuery table default/orders result=0 policy=5 data=" + reason), audit.events);
+        assertEquals("nothing is evaluated again", 1, plugin.evaluations.get());
+    }
+
+    @Test
+    public void refusalByPinotWithoutRowFilterNamesNoPolicy() {
+        Recording                audit   = new Recording();
+        RangerPinotAccessChecker checker = checker(policies(), 0, audit);
+
+        checker.auditDenied("bob", groups(), PinotAccessChecker.RESOURCE_TABLE, "sales", "orders", "query", "LogicalTableQuery", "refused");
+        checker.auditDenied("bob", groups(), PinotAccessChecker.RESOURCE_TABLE, "sales", "orders", null, "LogicalTableQuery", null);
+
+        assertEquals(Arrays.asList("LogicalTableQuery denied audited policy -1", "LogicalTableQuery denied audited policy -1"), audit.events);
+        assertEquals(Arrays.asList("refused", "refused by Pinot"), audit.reasons);
+    }
+
+    @Test
+    public void refusalByPinotFollowsTheAuditFilters() {
+        Recording defaults = new Recording();
+
+        new RangerPinotAccessChecker(plugin(policies(), defaultAuditFilters()), defaults, "pinot", 0)
+                .auditDenied("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "read_metadata", "LogicalTableQuery", "refused");
+        assertEquals("a denial is audited by the default filters, even for read_metadata", Collections.singletonList("LogicalTableQuery denied audited policy 5"), defaults.events);
+
+        Recording filtered = new Recording();
+
+        new RangerPinotAccessChecker(plugin(policies(), "[ {'actions':['LogicalTableQuery'], 'isAudited': false} ]"), filtered, "pinot", 0)
+                .auditDenied("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "query", "LogicalTableQuery", "refused");
+        assertEquals(Collections.singletonList("LogicalTableQuery denied not-audited policy 5"), filtered.events);
+
+        Events ranger = new Events();
+
+        new RangerPinotAccessChecker(plugin(policies(), "[ {'users':['alice'], 'isAudited': false} ]"), ranger, "pinot", 0)
+                .auditDenied("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "query", "LogicalTableQuery", "refused");
+        assertEquals("Ranger's audit handler writes nothing for a filtered-out denial", Collections.<String>emptyList(), ranger.events);
+    }
+
+    @Test
+    public void refusalByPinotNeverThrows() {
+        RangerAccessResultProcessor failing = new RangerAccessResultProcessor() {
+            @Override
+            public void processResult(RangerAccessResult result) {
+                throw new IllegalStateException("audit store down");
+            }
+
+            @Override
+            public void processResults(Collection<RangerAccessResult> results) {
+                throw new IllegalStateException("audit store down");
+            }
+        };
+        CountingPlugin plugin = plugin(policies());
+
+        new RangerPinotAccessChecker(plugin, failing, "pinot", 0).auditDenied("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "query", "LogicalTableQuery", "refused");
+
+        plugin.failRowFilters = true;
+
+        Recording audit = new Recording();
+
+        new RangerPinotAccessChecker(plugin, audit, "pinot", 0).auditDenied("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "query", "LogicalTableQuery", "refused");
+        assertEquals("audited without the row filter policy when the row filters cannot be read", Collections.singletonList("LogicalTableQuery denied audited policy -1"), audit.events);
+    }
+
+    @Test
+    public void checkerWithoutAuditDeniedDoesNothing() {
+        // A plug-in built against the contract before auditDenied existed
+        PinotAccessChecker old = new PinotAccessChecker() {
+            @Override
+            public void init(Map<String, String> settings) {
+            }
+
+            @Override
+            public Map.Entry<Boolean, String> checkAccess(String user, Set<String> groups, String resourceType, String database, String table, String accessType, String action) {
+                throw new AssertionError("not called");
+            }
+
+            @Override
+            public List<String> getRowFilters(String user, Set<String> groups, String database, String table) {
+                throw new AssertionError("not called");
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+
+        old.auditDenied("alice", groups("analysts"), PinotAccessChecker.RESOURCE_TABLE, "default", "orders", "query", "LogicalTableQuery", "refused");
+    }
+
+    @Test
+    public void shimForwardsAuditDenied() throws Exception {
+        // Pinot finds the method on the shim class by reflection; inheriting the no-op default would drop every audit
+        assertEquals(RangerPinotPlugin.class, RangerPinotPlugin.class.getMethod("auditDenied", String.class, Set.class, String.class, String.class, String.class, String.class, String.class, String.class).getDeclaringClass());
+        assertEquals(RangerPinotAccessChecker.class, RangerPinotAccessChecker.class.getMethod("auditDenied", String.class, Set.class, String.class, String.class, String.class, String.class, String.class, String.class).getDeclaringClass());
+    }
+
     @Test(expected = IllegalStateException.class)
     public void initNeedsTheRangerFilesOnTheClassPath() {
         new RangerPinotAccessChecker().init(Collections.<String, String>emptyMap());
@@ -587,6 +721,17 @@ public class RangerPinotAccessCheckerTest {
             for (RangerAccessResult result : results) {
                 processResult(result);
             }
+        }
+    }
+
+    /** Ranger's own audit handler, keeping the audit events it would write: user, access type, action, resource, result, policy, request data. */
+    static final class Events extends RangerDefaultAuditHandler {
+        final List<String> events = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void logAuthzAudit(AuthzAuditEvent event) {
+            events.add(event.getUser() + " " + event.getAction() + " " + event.getAccessType() + " " + event.getResourceType() + " " + event.getResourcePath()
+                    + " result=" + event.getAccessResult() + " policy=" + event.getPolicyId() + " data=" + event.getRequestData());
         }
     }
 

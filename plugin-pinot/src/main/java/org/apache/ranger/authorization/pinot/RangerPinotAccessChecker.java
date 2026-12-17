@@ -69,6 +69,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * to a user with a row filter on the table, whatever the access policies allow; an error reading the row filters
  * denies as well.
  *
+ * <p>Requests Pinot refuses itself after the access check allowed them (a logical table query when row filters apply to
+ * a table behind it) are audited as denied through {@link #auditDenied}, with Pinot's reason.
+ *
  * <p>Fails closed: until policies are downloaded (and with no policy cache from an earlier run) every request is
  * denied. When Ranger Admin is unreachable the plug-in keeps enforcing the policies it has, from memory or from its
  * cache directory. Thread-safe after {@link #init}.
@@ -305,6 +308,36 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
         return rowFilter.filters;
     }
 
+    /**
+     * Audits a request Pinot refused after {@link #checkAccess} allowed it (e.g. a logical table query refused because
+     * row filters apply to a table behind it): one denied audit event with Pinot's reason, naming the row filter policy
+     * of the user on the table when there is one (else policy -1), subject to the audit filters like any denial. The
+     * reason is the result's reason and the event's request data.
+     * Nothing is decided or cached here; errors are logged, never thrown, as the request is refused either way.
+     */
+    @Override
+    public void auditDenied(String user, Set<String> groups, String resourceType, String database, String table, String accessType, String action, String reason) {
+        try {
+            RangerAccessResourceImpl resource = resource(resourceType, database, table);
+            RangerAccessRequestImpl  request  = request(user, groups, resource, StringUtils.defaultIfEmpty(accessType, ACCESS_QUERY), action);
+            RangerAccessResult       denied   = new RangerAccessResult(RangerPolicy.POLICY_TYPE_ACCESS, plugin.getServiceName(), plugin.getServiceDef(), request);
+            RangerAccessResult       filter   = null;
+            String                   why      = StringUtils.defaultIfBlank(reason, "refused by Pinot");
+
+            if (RESOURCE_TABLE.equals(resourceType)) {
+                try {
+                    filter = rowFilter(user, groups, database, table).applied;
+                } catch (RuntimeException e) { // only names the policy in the audit
+                    LOG.debug("Reading the row filters of user {} on {} failed", user, describe(resource, resourceType, database, table), e);
+                }
+            }
+
+            processResult(denied(denied, filter, why));
+        } catch (RuntimeException e) {
+            LOG.warn("Failed to audit the refusal of {} on {} {} for user {}: {}", action, resourceType, table != null ? database + "/" + table : database, user, reason, e);
+        }
+    }
+
     /** The row filters of the table for the user and groups, from the cache or evaluated (and cached); not audited. */
     private RowFilter rowFilter(String user, Set<String> groups, String database, String table) {
         String key = cacheTtlMs > 0 ? cacheKey(user, groups, RESOURCE_TABLE, database, table, ACCESS_QUERY, ACTION_ROW_FILTER) : null;
@@ -357,8 +390,22 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
         RangerAccessResult ret = new RangerAccessResult(RangerPolicy.POLICY_TYPE_ACCESS, allowed.getServiceName(), allowed.getServiceDef(), request);
 
         ret.setAccessResultFrom(allowed);
+
+        return denied(ret, rowFilter, reason);
+    }
+
+    /**
+     * The result marked denied with the reason (also the request data of its audit event), naming the row filter
+     * policy (or policy -1 when {@code rowFilter} is null), its audit flag set by the audit filters.
+     */
+    private RangerAccessResult denied(RangerAccessResult ret, RangerAccessResult rowFilter, String reason) {
         ret.setIsAllowed(false);
         ret.setReason(reason);
+
+        // The audit event has no reason field: its request data (shown with the event in Ranger Admin) carries it
+        if (ret.getAccessRequest() instanceof RangerAccessRequestImpl) {
+            ((RangerAccessRequestImpl) ret.getAccessRequest()).setRequestData(reason);
+        }
 
         if (rowFilter != null) { // the audit names the policy that caused the denial
             ret.setPolicyId(rowFilter.getPolicyId());
@@ -484,6 +531,11 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
         }
 
         withServiceDef(request, cached);
+
+        // A denial's reason travels as request data (see denied)
+        if (cached.getAccessRequest() != null && cached.getAccessRequest().getRequestData() != null) {
+            request.setRequestData(cached.getAccessRequest().getRequestData());
+        }
 
         RangerAccessResult replay = new RangerAccessResult(cached.getPolicyType(), cached.getServiceName(), cached.getServiceDef(), request);
 

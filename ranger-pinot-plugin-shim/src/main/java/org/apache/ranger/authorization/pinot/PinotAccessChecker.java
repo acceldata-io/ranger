@@ -29,6 +29,9 @@ import java.util.Set;
  *
  * Pinot creates {@link RangerPinotPlugin} (on its class path), calls {@link #init} once, then {@link #checkAccess} and {@link #getRowFilters}
  * from many threads, and {@link #close} at shutdown. Implementations are thread-safe after init.
+ *
+ * Methods added after the first release have a default implementation, so that a plug-in built against an older
+ * version of this contract keeps working; Pinot calls them only when present.
  */
 public interface PinotAccessChecker {
     /** Resource type of a request that names no table or database. */
@@ -63,6 +66,19 @@ public interface PinotAccessChecker {
      * Row filters the user's queries of a table must apply; empty when the user sees every row.
      */
     List<String> getRowFilters(String user, Set<String> groups, String database, String table);
+
+    /**
+     * Records in the audit log a request that Pinot refused itself after {@link #checkAccess} allowed it, for example a
+     * query of a logical table refused because row filters apply to a table behind it, which such a query cannot
+     * apply. Without it the audit only shows the allowed access checks of a refused request. The decision is Pinot's:
+     * this only audits it, as a denial with the reason, subject to the audit filters like any denial.
+     *
+     * Parameters as for {@link #checkAccess}. Must not throw. The default does nothing (plug-ins without it).
+     *
+     * @param reason why Pinot refused the request
+     */
+    default void auditDenied(String user, Set<String> groups, String resourceType, String database, String table, String accessType, String action, String reason) {
+    }
 
     void close();
 }
