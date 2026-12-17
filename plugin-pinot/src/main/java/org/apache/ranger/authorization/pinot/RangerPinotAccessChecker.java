@@ -24,6 +24,7 @@ import org.apache.hadoop.fs.CommonConfigurationKeysPublic;
 import org.apache.hadoop.security.UserGroupInformation;
 import org.apache.ranger.authorization.hadoop.config.RangerPluginConfig;
 import org.apache.ranger.plugin.audit.RangerDefaultAuditHandler;
+import org.apache.ranger.plugin.model.RangerPolicy;
 import org.apache.ranger.plugin.model.RangerServiceDef;
 import org.apache.ranger.plugin.policyengine.RangerAccessRequestImpl;
 import org.apache.ranger.plugin.policyengine.RangerAccessResourceImpl;
@@ -63,6 +64,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * caches)), {@code ranger-pinot-audit.xml} and {@code ranger-policymgr-ssl.xml}, written when the plug-in is enabled
  * for Pinot. Pinot passes no settings.
  *
+ * <p>Row filters and table data outside the broker: {@link #ACTION_SERVER_DATA_ACCESS} and {@link #ACTION_DOWNLOAD_SEGMENT} on a
+ * table hand out its rows without a broker query, so without its row filters. They are denied, and audited as denied,
+ * to a user with a row filter on the table, whatever the access policies allow; an error reading the row filters
+ * denies as well.
+ *
  * <p>Fails closed: until policies are downloaded (and with no policy cache from an earlier run) every request is
  * denied. When Ranger Admin is unreachable the plug-in keeps enforcing the policies it has, from memory or from its
  * cache directory. Thread-safe after {@link #init}.
@@ -78,6 +84,9 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
     /** The action of row filter audits, as in the Hive plug-in. */
     public static final String ACTION_ROW_FILTER = "ROW_FILTER";
     public static final String DEFAULT_DATABASE  = "default";
+    /** Pinot actions that hand out a table's rows without a broker query, so without its row filters. */
+    public static final String ACTION_SERVER_DATA_ACCESS = "ServerDataAccess";
+    public static final String ACTION_DOWNLOAD_SEGMENT   = "DownloadSegment";
 
     /** Suffixes of the decision cache settings under ranger.plugin.pinot (ranger-pinot-security.xml). */
     public static final String DECISION_CACHE_TTL_MS      = ".decision.cache.ttl.ms";
@@ -228,13 +237,44 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
             }
         }
 
-        RangerAccessResult         result = plugin.isAccessAllowed(request(user, groups, resource, accessType, action), auditHandler);
+        RangerAccessRequestImpl    request = request(user, groups, resource, accessType, action);
+        boolean                    exposes = exposesRows(resourceType, action);
+        // An action that hands out rows is audited only once its row filters are known: allowed by the access policies
+        // is not the outcome when a row filter applies
+        RangerAccessResult         result  = plugin.isAccessAllowed(request, exposes ? null : auditHandler);
         Map.Entry<Boolean, String> ret;
 
         if (result != null && result.getIsAllowed()) {
             ret = decision(true, "Ranger policy " + result.getPolicyId());
         } else {
             ret = decision(false, "no Ranger policy allows " + accessType + " on " + describe(resource, resourceType, database, table));
+        }
+
+        if (exposes) {
+            if (ret.getKey()) {
+                RangerAccessResult rowFilter;
+
+                try {
+                    rowFilter = rowFilter(user, groups, database, table).applied;
+                } catch (RuntimeException e) {
+                    // Fails closed, like a missing decision; not cached, the next request evaluates again
+                    LOG.error("Reading the row filters of user {} on {} failed; denying {}", user, describe(resource, resourceType, database, table), action, e);
+
+                    RangerAccessResult denied = deniedByRowFilter(request, result, null, "row filters could not be read");
+
+                    processResult(denied);
+
+                    return decision(false, denied.getReason());
+                }
+
+                if (rowFilter != null) {
+                    result = deniedByRowFilter(request, result, rowFilter, "row filters apply to this user on " + describe(resource, resourceType, database, table)
+                            + " (Ranger policy " + rowFilter.getPolicyId() + "): its data can only be read through a broker query, not with " + action);
+                    ret    = decision(false, result.getReason());
+                }
+            }
+
+            processResult(result);
         }
 
         if (key != null) {
@@ -250,32 +290,39 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
 
     @Override
     public List<String> getRowFilters(String user, Set<String> groups, String database, String table) {
+        RowFilter rowFilter = rowFilter(user, groups, database, table);
+
+        // Audited only when a row filter applies, like Hive: without one the result reads "not allowed", which an
+        // audit would show as a denied query although the access check allowed it
+        if (rowFilter.applied != null) {
+            if (rowFilter.fromCache) { // audited for this request, as when evaluated
+                auditRowFilter(rowFilter.applied, request(user, groups, resource(RESOURCE_TABLE, database, table), ACCESS_QUERY, ACTION_ROW_FILTER));
+            } else {
+                processResult(rowFilter.applied);
+            }
+        }
+
+        return rowFilter.filters;
+    }
+
+    /** The row filters of the table for the user and groups, from the cache or evaluated (and cached); not audited. */
+    private RowFilter rowFilter(String user, Set<String> groups, String database, String table) {
         String key = cacheTtlMs > 0 ? cacheKey(user, groups, RESOURCE_TABLE, database, table, ACCESS_QUERY, ACTION_ROW_FILTER) : null;
 
         if (key != null) {
             CachedRowFilter cached = rowFilterCache.get(key);
 
             if (cached != null && cached.expiresAt > System.currentTimeMillis()) {
-                if (cached.result != null) { // a filter applies: audited for this request, as when evaluated
-                    auditRowFilter(cached.result, request(user, groups, resource(RESOURCE_TABLE, database, table), ACCESS_QUERY, ACTION_ROW_FILTER));
-                }
-
-                return cached.filters;
+                return new RowFilter(cached.filters, cached.result, true);
             }
         }
 
         RangerAccessResourceImpl resource = resource(RESOURCE_TABLE, database, table);
-        // Audited only when a row filter applies, like Hive: without one the result reads "not allowed", which an
-        // audit would show as a denied query although the access check allowed it
         RangerAccessResult       result   = plugin.evalRowFilterPolicies(request(user, groups, resource, ACCESS_QUERY, ACTION_ROW_FILTER), null);
         List<String>             ret;
         RangerAccessResult       applied  = null;
 
         if (result != null && result.isRowFilterEnabled() && StringUtils.isNotBlank(result.getFilterExpr())) {
-            if (auditHandler != null) {
-                auditHandler.processResult(result);
-            }
-
             ret     = Collections.singletonList(result.getFilterExpr());
             applied = result;
         } else {
@@ -290,7 +337,49 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
             rowFilterCache.put(key, new CachedRowFilter(ret, applied, System.currentTimeMillis() + cacheTtlMs));
         }
 
+        return new RowFilter(ret, applied, false);
+    }
+
+    /**
+     * Whether the action hands out a table's rows without a broker query, where row filters cannot be applied: a
+     * segment download from the controller ({@link #ACTION_DOWNLOAD_SEGMENT}) or a data access on a server
+     * ({@link #ACTION_SERVER_DATA_ACCESS}).
+     */
+    static boolean exposesRows(String resourceType, String action) {
+        return RESOURCE_TABLE.equals(resourceType) && (ACTION_SERVER_DATA_ACCESS.equals(action) || ACTION_DOWNLOAD_SEGMENT.equals(action));
+    }
+
+    /**
+     * The access policies' result for the request, turned into a denial because of a row filter (or because the row
+     * filters could not be read, {@code rowFilter} null). Audited by the audit filters like any denial.
+     */
+    private RangerAccessResult deniedByRowFilter(RangerAccessRequestImpl request, RangerAccessResult allowed, RangerAccessResult rowFilter, String reason) {
+        RangerAccessResult ret = new RangerAccessResult(RangerPolicy.POLICY_TYPE_ACCESS, allowed.getServiceName(), allowed.getServiceDef(), request);
+
+        ret.setAccessResultFrom(allowed);
+        ret.setIsAllowed(false);
+        ret.setReason(reason);
+
+        if (rowFilter != null) { // the audit names the policy that caused the denial
+            ret.setPolicyId(rowFilter.getPolicyId());
+            ret.setPolicyVersion(rowFilter.getPolicyVersion());
+        } else {
+            ret.setPolicyId(-1);
+            ret.setPolicyVersion(null);
+        }
+
+        // A denial is audited unless an audit filter says otherwise ({'accessResult': 'DENIED', ...})
+        ret.setIsAudited(true);
+        ret.setIsAuditedDetermined(false);
+        plugin.evalAuditPolicies(ret);
+
         return ret;
+    }
+
+    private void processResult(RangerAccessResult result) {
+        if (auditHandler != null && result != null) {
+            auditHandler.processResult(result);
+        }
     }
 
     @Override
@@ -417,6 +506,18 @@ public class RangerPinotAccessChecker implements PinotAccessChecker {
         replay.setAuditResultFrom(cached);
         replay.setFilterExpr(cached.getFilterExpr());
         auditHandler.processResult(replay);
+    }
+
+    private static final class RowFilter {
+        final List<String>       filters;
+        final RangerAccessResult applied; // the evaluation that found a filter, null when none applies
+        final boolean            fromCache;
+
+        RowFilter(List<String> filters, RangerAccessResult applied, boolean fromCache) {
+            this.filters   = filters;
+            this.applied   = applied;
+            this.fromCache = fromCache;
+        }
     }
 
     private static final class CachedRowFilter {
