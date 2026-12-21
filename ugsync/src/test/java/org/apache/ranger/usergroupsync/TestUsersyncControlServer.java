@@ -121,7 +121,10 @@ class TestUsersyncControlServer {
 		startServer("trigger");
 		assertEquals("405", call("GET", "/sync")[0]);
 		assertEquals("405", call("POST", "/status")[0]);
-		assertEquals("404", call("GET", "/nope")[0]);
+		String[] nf = call("GET", "/nope");
+		assertEquals("404", nf[0]);
+		assertTrue(nf[2].startsWith("application/json"));
+		assertEquals("404", call("GET", "/")[0]);
 	}
 
 	@Test

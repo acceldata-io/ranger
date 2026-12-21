@@ -295,6 +295,8 @@ public class UserGroupSyncConfig  {
 
 	/** When set, UserSync sleeps in chunks and runs a cycle early if this file is touched. */
 	public static final String UGSYNC_FORCE_SYNC_TRIGGER_FILE = "ranger.usersync.force.sync.trigger.file";
+	// Port of the force-sync HTTP endpoint (0/blank = off). It listens on all interfaces without auth, by design:
+	// xcentral-dp-service calls it from another pod through a ClusterIP Service.
 	public static final String UGSYNC_FORCE_SYNC_HTTP_PORT = "ranger.usersync.force.sync.http.port";
 
 	private static final String UGSYNC_DELETES_ENABLED = "ranger.usersync.deletes.enabled";
@@ -1514,10 +1516,15 @@ public class UserGroupSyncConfig  {
 			return 0;
 		}
 		try {
-			return Integer.parseInt(v);
+			int port = Integer.parseInt(v);
+			if (port >= 0 && port <= 65535) {
+				return port;
+			}
 		} catch (NumberFormatException e) {
-			return 0;
+			// handled below
 		}
+		LOG.warn("Ignoring invalid " + UGSYNC_FORCE_SYNC_HTTP_PORT + " value [" + v + "]; force sync HTTP endpoint is disabled");
+		return 0;
 	}
 
 	public String getAdminCentralBaseUrl() throws Throwable {

@@ -60,6 +60,8 @@ public class UsersyncControlServer {
 
 	public void start() {
 		try {
+			// Binds all interfaces on purpose, with no auth: xcentral-dp-service reaches this from another
+			// pod through a ClusterIP Service. The 10 s cooldown on POST /sync limits abuse.
 			server   = HttpServer.create(new InetSocketAddress(port), 0);
 			executor = Executors.newSingleThreadExecutor(r -> {
 				Thread t = new Thread(r, "usersync-control-http");
@@ -69,6 +71,14 @@ public class UsersyncControlServer {
 			server.setExecutor(executor);
 			server.createContext("/sync", ex -> handle(ex, "POST", true));
 			server.createContext("/status", ex -> handle(ex, "GET", false));
+			// Any other path would get the JDK's text/html 404; answer with JSON instead.
+			server.createContext("/", ex -> {
+				try {
+					respond(ex, 404, "{\"error\":\"not found\"}");
+				} finally {
+					ex.close();
+				}
+			});
 			server.start();
 		} catch (Throwable t) {
 			LOG.error("Failed to start the usersync control endpoint on port " + port + "; usersync continues without it", t);
