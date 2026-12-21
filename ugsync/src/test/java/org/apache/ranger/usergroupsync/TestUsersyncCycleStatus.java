@@ -100,9 +100,12 @@ class TestUsersyncCycleStatus {
 			}
 		});
 		server.start();
+		Properties prop = null;
+		String oldBaseUrl = null;
 		try {
 			UserGroupSyncConfig config = UserGroupSyncConfig.getInstance();
-			Properties prop = (Properties) getField(config, "prop");
+			prop = (Properties) getField(config, "prop");
+			oldBaseUrl = prop.getProperty("ranger.usersync.admincentral.base.url");
 			prop.setProperty(
 					"ranger.usersync.admincentral.base.url", "http://127.0.0.1:" + server.getAddress().getPort());
 
@@ -126,6 +129,13 @@ class TestUsersyncCycleStatus {
 			assertTrue(builder.isLastUpdateSinkSuccessful());
 			assertNull(builder.getLastUpdateSinkError());
 		} finally {
+			if (prop != null) {
+				if (oldBaseUrl == null) {
+					prop.remove("ranger.usersync.admincentral.base.url");
+				} else {
+					prop.setProperty("ranger.usersync.admincentral.base.url", oldBaseUrl);
+				}
+			}
 			server.stop(0);
 		}
 	}
