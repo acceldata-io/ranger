@@ -45,6 +45,7 @@ public class UserGroupSync implements Runnable {
 	@Override
 	public void run() {
 		try {
+			startControlServer();
 			long sleepTimeBetweenCycleInMillis = UserGroupSyncConfig.getInstance().getSleepTimeInMillisBetweenCycle();
 			long initSleepTimeBetweenCycleInMillis = UserGroupSyncConfig.getInstance().getInitSleepTimeInMillisBetweenCycle();
 			boolean initPending = true;
@@ -113,6 +114,28 @@ public class UserGroupSync implements Runnable {
 			LOG.error("UserGroupSync thread got an error", t);
 		} finally {
 			LOG.info("Shutting down the UserGroupSync thread");
+		}
+	}
+
+	private void startControlServer() {
+		try {
+			UserGroupSyncConfig config = UserGroupSyncConfig.getInstance();
+			int port = config.getForceSyncHttpPort();
+			String triggerFile = config.getForceSyncTriggerFile();
+			if (port <= 0) {
+				return;
+			}
+			if (StringUtils.isBlank(triggerFile)) {
+				LOG.warn("ranger.usersync.force.sync.http.port is set but ranger.usersync.force.sync.trigger.file is blank; not starting the control endpoint");
+				return;
+			}
+			UsersyncControlServer controlServer = new UsersyncControlServer(port, triggerFile, cycleStatus, System::currentTimeMillis);
+			controlServer.start();
+			if (controlServer.boundPort() > 0) {
+				LOG.info("Usersync control endpoint listening on port " + controlServer.boundPort());
+			}
+		} catch (Throwable t) {
+			LOG.error("Failed to start the usersync control endpoint; usersync continues without it", t);
 		}
 	}
 

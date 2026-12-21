@@ -295,6 +295,7 @@ public class UserGroupSyncConfig  {
 
 	/** When set, UserSync sleeps in chunks and runs a cycle early if this file is touched. */
 	public static final String UGSYNC_FORCE_SYNC_TRIGGER_FILE = "ranger.usersync.force.sync.trigger.file";
+	public static final String UGSYNC_FORCE_SYNC_HTTP_PORT = "ranger.usersync.force.sync.http.port";
 
 	private static final String UGSYNC_DELETES_ENABLED = "ranger.usersync.deletes.enabled";
 	private static final boolean DEFAULT_UGSYNC_DELETES_ENABLED = false;
@@ -1505,6 +1506,18 @@ public class UserGroupSyncConfig  {
 
 	public String getForceSyncTriggerFile() {
 		return StringUtils.trimToEmpty(prop.getProperty(UGSYNC_FORCE_SYNC_TRIGGER_FILE));
+	}
+
+	public int getForceSyncHttpPort() {
+		String v = StringUtils.trimToEmpty(prop.getProperty(UGSYNC_FORCE_SYNC_HTTP_PORT));
+		if (v.isEmpty()) {
+			return 0;
+		}
+		try {
+			return Integer.parseInt(v);
+		} catch (NumberFormatException e) {
+			return 0;
+		}
 	}
 
 	public String getAdminCentralBaseUrl() throws Throwable {
