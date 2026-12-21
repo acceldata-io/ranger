@@ -26,4 +26,13 @@ public interface UserGroupSource {
 	boolean isChanged();
 
 	void updateSink(UserGroupSink sink) throws Throwable;
+
+	/** Whether the last {@link #updateSink} really pushed to the sink (sources that swallow sink errors override this). */
+	default boolean isLastUpdateSinkSuccessful() {
+		return true;
+	}
+
+	default String getLastUpdateSinkError() {
+		return null;
+	}
 }

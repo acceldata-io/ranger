@@ -32,6 +32,7 @@ public class UserGroupSync implements Runnable {
 
 	private UserGroupSink ugSink;
 	private UserGroupSource ugSource;
+	private final UsersyncCycleStatus cycleStatus = new UsersyncCycleStatus();
 
 	/** Ignore trigger-file touches that predate process start / last baseline. */
 	private long lastForceSyncTriggerProcessedAt = System.currentTimeMillis();
@@ -60,7 +61,7 @@ public class UserGroupSync implements Runnable {
 						ugSource.init();
 
 						LOG.info("Begin: initial load of user/group from source==>sink");
-						syncUserGroup();
+						runCycle();
 						LOG.info("End: initial load of user/group from source==>sink");
 
 						lastForceSyncTriggerProcessedAt = System.currentTimeMillis();
@@ -98,7 +99,7 @@ public class UserGroupSync implements Runnable {
 				try {
 					if (UserGroupSyncConfig.isUgsyncServiceActive()) {
 						LOG.info("Begin: update user/group from source==>sink");
-						syncUserGroup();
+						runCycle();
 						LOG.info("End: update user/group from source==>sink");
 					} else {
 						LOG.info("Sleeping for [" + sleepTimeBetweenCycleInMillis + "] milliSeconds as this server is running in passive mode");
@@ -113,6 +114,21 @@ public class UserGroupSync implements Runnable {
 		} finally {
 			LOG.info("Shutting down the UserGroupSync thread");
 		}
+	}
+
+	public UsersyncCycleStatus getCycleStatus() {
+		return cycleStatus;
+	}
+
+	private void runCycle() throws Throwable {
+		cycleStatus.recordStart(System.currentTimeMillis());
+		try {
+			syncUserGroup();
+		} catch (Throwable t) {
+			cycleStatus.recordFinish(System.currentTimeMillis(), false, t.getMessage() != null ? t.getMessage() : t.getClass().getName());
+			throw t;
+		}
+		cycleStatus.recordFinish(System.currentTimeMillis(), ugSource.isLastUpdateSinkSuccessful(), ugSource.getLastUpdateSinkError());
 	}
 
 	private void syncUserGroup() throws Throwable {

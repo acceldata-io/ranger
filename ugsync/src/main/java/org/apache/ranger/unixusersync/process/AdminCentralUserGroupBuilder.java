@@ -62,6 +62,7 @@ public class AdminCentralUserGroupBuilder extends AbstractUserGroupSource implem
 	private boolean computeDeletes = false;
 	private String currentSyncSource;
 	private boolean isUpdateSinkSucc = true;
+	private volatile String lastUpdateSinkError;
 
 	private AdminCentralRestClient restClient;
 	private boolean userNameCaseConversionFlag;
@@ -118,6 +119,16 @@ public class AdminCentralUserGroupBuilder extends AbstractUserGroupSource implem
 	}
 
 	@Override
+	public boolean isLastUpdateSinkSuccessful() {
+		return isUpdateSinkSucc;
+	}
+
+	@Override
+	public String getLastUpdateSinkError() {
+		return lastUpdateSinkError;
+	}
+
+	@Override
 	public void updateSink(UserGroupSink sink) throws Throwable {
 		DateFormat formatter = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
 		Date syncTime = new Date(System.currentTimeMillis());
@@ -129,6 +140,7 @@ public class AdminCentralUserGroupBuilder extends AbstractUserGroupSource implem
 			LOG.info("Previous updateSink failed and hence retry!!");
 			isUpdateSinkSucc = true;
 		}
+		lastUpdateSinkError = null;
 		try {
 			if (config.isUserSyncDeletesEnabled() && deleteCycles >= config.getUserSyncDeletesFrequency()) {
 				deleteCycles = 1;
@@ -155,6 +167,7 @@ public class AdminCentralUserGroupBuilder extends AbstractUserGroupSource implem
 		} catch (Throwable t) {
 			LOG.error("Failed to update ranger admin. Will retry in next sync cycle!!", t);
 			isUpdateSinkSucc = false;
+			lastUpdateSinkError = t.getMessage() != null ? t.getMessage() : t.getClass().getName();
 		}
 		try {
 			sink.postUserGroupAuditInfo(ugsyncAuditInfo);
