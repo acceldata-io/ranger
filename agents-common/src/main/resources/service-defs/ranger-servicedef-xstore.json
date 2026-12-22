@@ -258,8 +258,8 @@
             "excludesSupported": false,
             "matcher": "org.apache.ranger.plugin.resourcematcher.RangerDefaultResourceMatcher",
             "matcherOptions": {
-                "wildCard": "false",
-                "ignoreCase": "true"
+                "wildCard": false,
+                "ignoreCase": true
             },
             "label": "Column",
             "description": "Column in a Table",
@@ -322,7 +322,7 @@
           {
               "name": "metalake",
               "matcherOptions": {
-                  "wildCard": "false"
+                  "wildCard": false
               },
               "lookupSupported": true,
               "uiHint": "{ \"singleValue\":true }"
@@ -330,7 +330,7 @@
           {
               "name": "catalog",
               "matcherOptions": {
-                  "wildCard": "false"
+                  "wildCard": false
               },
               "lookupSupported": true,
               "uiHint": "{ \"singleValue\":true }"
@@ -338,7 +338,7 @@
           {
               "name": "schema",
               "matcherOptions": {
-                  "wildCard": "false"
+                  "wildCard": false
               },
               "lookupSupported": true,
               "uiHint": "{ \"singleValue\":true }"
@@ -346,7 +346,7 @@
           {
               "name": "table",
               "matcherOptions": {
-                  "wildCard": "false"
+                  "wildCard": false
               },
               "lookupSupported": true,
               "uiHint": "{ \"singleValue\":true }"
@@ -363,8 +363,8 @@
               "excludesSupported": false,
               "matcher": "org.apache.ranger.plugin.resourcematcher.RangerDefaultResourceMatcher",
               "matcherOptions": {
-                  "wildCard": "false",
-                  "ignoreCase": "true"
+                  "wildCard": false,
+                  "ignoreCase": true
               },
               "label": "Column",
               "description": "Column in a Table",
@@ -439,7 +439,7 @@
           {
               "name": "metalake",
               "matcherOptions": {
-                  "wildCard": "false"
+                  "wildCard": false
               },
               "lookupSupported": true,
               "mandatory": true,
@@ -448,7 +448,7 @@
           {
               "name": "catalog",
               "matcherOptions": {
-                  "wildCard": "false"
+                  "wildCard": false
               },
               "lookupSupported": true,
               "mandatory": true,
@@ -457,7 +457,7 @@
           {
               "name": "schema",
               "matcherOptions": {
-                  "wildCard": "false"
+                  "wildCard": false
               },
               "lookupSupported": true,
               "mandatory": true,
@@ -466,7 +466,7 @@
           {
               "name": "table",
               "matcherOptions": {
-                  "wildCard": "false"
+                  "wildCard": false
               },
               "lookupSupported": true,
               "mandatory": true,

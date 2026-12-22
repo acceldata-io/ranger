@@ -251,7 +251,11 @@ public class GravitinoHttpClient extends BaseClient implements GravitinoClient {
         if (baseUrl == null) {
             baseUrl = trimToNull(p.getProperty(KEY_GRAVITINO_URL));
         }
-        return baseUrl;
+        if (baseUrl == null) {
+            return null;
+        }
+        // Drop trailing slashes so "/api/..." is not joined as "//api/...".
+        return trimToNull(baseUrl.replaceAll("/+$", ""));
     }
 
     /**
@@ -408,7 +412,7 @@ public class GravitinoHttpClient extends BaseClient implements GravitinoClient {
         if (prefix == null || prefix.isEmpty() || prefix.equals("*")) {
             return true;
         }
-        return name.toLowerCase(Locale.ROOT).startsWith(prefix.toLowerCase(Locale.ROOT ));
+        return name.toLowerCase(Locale.ROOT).startsWith(prefix.toLowerCase(Locale.ROOT));
     }
 
     private static void logRequest(HttpURLConnection conn, URL url, String context) {
@@ -444,7 +448,7 @@ public class GravitinoHttpClient extends BaseClient implements GravitinoClient {
             if (key == null) {
                 continue;
             }
-            if (SENSITIVE_HEADERS.contains(key.toLowerCase())) {
+            if (SENSITIVE_HEADERS.contains(key.toLowerCase(Locale.ROOT))) {
                 continue;
             }
             filtered.put(key, entry.getValue());

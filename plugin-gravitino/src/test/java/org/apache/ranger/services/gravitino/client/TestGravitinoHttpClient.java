@@ -105,6 +105,18 @@ public class TestGravitinoHttpClient {
     }
 
     @Test
+    public void trailingSlashOnBaseUrlDoesNotProduceDoubleSlashPath() throws Exception {
+        Map<String, String> configs = configs();
+        configs.put("xstore.url", baseUrl + "/");
+        GravitinoHttpClient client = new GravitinoHttpClient(serviceName() + "-slash", configs);
+
+        List<String> names = client.listMetalakes("*");
+
+        assertEquals(Arrays.asList("ml", "other"), names);
+        assertEquals(1, metalakeCalls.get());
+    }
+
+    @Test
     public void connectionTestSucceedsAndFailsWithoutLeaking() {
         Map<String, Object> ok = GravitinoHttpClient.connectionTest(serviceName(), configs());
         assertEquals(Boolean.TRUE, ok.get("connectivityStatus"));

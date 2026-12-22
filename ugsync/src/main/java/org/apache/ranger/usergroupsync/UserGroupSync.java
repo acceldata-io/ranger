@@ -122,8 +122,29 @@ public class UserGroupSync implements Runnable {
 		}
 	}
 
-	private static long floorToSecond(long epochMillis) {
+	static long floorToSecond(long epochMillis) {
 		return epochMillis / 1000L * 1000L;
+	}
+
+	/**
+	 * True when the trigger file exists and its mtime is a new event.
+	 * Both timestamps are floored to seconds so a 1 s filesystem mtime
+	 * in the same wall-clock second as the baseline is not missed.
+	 *
+	 * @param f trigger file
+	 * @param processedAt last processed baseline, in epoch millis
+	 * @param lastMtime mtime already acted on, floored to seconds
+	 * @return true when the file exists and its mtime is a new event
+	 */
+	static boolean isFreshForceSyncTrigger(final File f,
+			final long processedAt, final long lastMtime) {
+		if (f == null || !f.exists()) {
+			return false;
+		}
+		long modifiedAt = floorToSecond(f.lastModified());
+		long processedAtFloor = floorToSecond(processedAt);
+		return modifiedAt >= processedAtFloor
+				&& modifiedAt != lastMtime;
 	}
 
 	private void syncUserGroup() throws Throwable {
@@ -149,8 +170,10 @@ public class UserGroupSync implements Runnable {
 			long thisSleep = Math.min(chunk, remaining);
 			Thread.sleep(thisSleep);
 			remaining -= thisSleep;
-			long modifiedAt = f.lastModified();
-			if (f.exists() && modifiedAt >= lastForceSyncTriggerProcessedAt && modifiedAt != lastForceSyncTriggerMtime) {
+			if (isFreshForceSyncTrigger(f,
+					lastForceSyncTriggerProcessedAt,
+					lastForceSyncTriggerMtime)) {
+				long modifiedAt = floorToSecond(f.lastModified());
 				lastForceSyncTriggerMtime = modifiedAt;
 				lastForceSyncTriggerProcessedAt = modifiedAt;
 				LOG.info("Force sync trigger file was updated; resuming user/group sync early.");
