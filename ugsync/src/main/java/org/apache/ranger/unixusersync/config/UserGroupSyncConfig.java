@@ -338,6 +338,8 @@ public class UserGroupSyncConfig  {
 	private static final String DEFAULT_ADMIN_CENTRAL_PAGE_INDEX_PARAM = "page";
 	private static final String ADMIN_CENTRAL_PAGE_SIZE = "ranger.usersync.admincentral.pagination.page.size";
 	private static final int DEFAULT_ADMIN_CENTRAL_PAGE_SIZE = 0;
+	private static final String ADMIN_CENTRAL_MAX_PAGES = "ranger.usersync.admincentral.pagination.max.pages";
+	private static final int DEFAULT_ADMIN_CENTRAL_MAX_PAGES = 10000;
 
 	private static final String ADMIN_CENTRAL_CONNECT_TIMEOUT_MS = "ranger.usersync.admincentral.connect.timeout.ms";
 	private static final int DEFAULT_ADMIN_CENTRAL_CONNECT_TIMEOUT_MS = 30000;
@@ -1611,6 +1613,11 @@ public class UserGroupSyncConfig  {
 
 	public int getAdminCentralPageSize() {
 		return getIntProperty(prop, ADMIN_CENTRAL_PAGE_SIZE, DEFAULT_ADMIN_CENTRAL_PAGE_SIZE);
+	}
+
+	public int getAdminCentralMaxPages() {
+		int v = getIntProperty(prop, ADMIN_CENTRAL_MAX_PAGES, DEFAULT_ADMIN_CENTRAL_MAX_PAGES);
+		return v <= 0 ? DEFAULT_ADMIN_CENTRAL_MAX_PAGES : v;
 	}
 
 	public int getAdminCentralConnectTimeoutMs() {

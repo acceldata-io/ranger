@@ -19,6 +19,7 @@
 
 package org.apache.ranger.unixusersync.process;
 
+import java.io.IOException;
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -193,8 +194,11 @@ public class AdminCentralUserGroupBuilder extends AbstractUserGroupSource implem
 		int pageSize = config.getAdminCentralPageSize();
 		String sizeParam = config.getAdminCentralPageSizeParam();
 		String pageParam = config.getAdminCentralPageIndexParam();
+		int maxPages = config.getAdminCentralMaxPages();
 
-		int page = 0;
+		int page = AdminCentralPagination.FIRST_PAGE;
+		int fullPagesRead = 0;
+		String previousFingerprint = null;
 		while (true) {
 			String url = base;
 			if (pageSize > 0) {
@@ -206,21 +210,31 @@ public class AdminCentralUserGroupBuilder extends AbstractUserGroupSource implem
 			JsonNode arrNode = AdminCentralResponseParser.navigate(root, usersArrayPath);
 			ArrayNode arr = AdminCentralResponseParser.asArray(arrNode);
 			if (arr == null || arr.size() == 0) {
-				if (page == 0 && arr == null) {
+				if (page == AdminCentralPagination.FIRST_PAGE && arr == null) {
 					LOG.warn(
 							"No user array found at JSON path \"{}\"; check ranger.usersync.admincentral.users.array.path",
 							usersArrayPath);
 				}
 				break;
 			}
+			String fingerprint = AdminCentralPagination.fingerprint(arr, userNameField);
+			if (AdminCentralPagination.isRepeatedPage(previousFingerprint, fingerprint)) {
+				throw new IOException(
+						"Admin Central users page " + page
+								+ " repeated the previous page; aborting fetch so a partial list is not synced");
+			}
+			previousFingerprint = fingerprint;
 			for (JsonNode u : arr) {
 				mergeUser(u, userNameField, userGroupsField, enabledField);
 			}
-			if (pageSize <= 0) {
+			if (AdminCentralPagination.isLastPage(arr, pageSize)) {
 				break;
 			}
-			if (arr.size() < pageSize) {
-				break;
+			fullPagesRead++;
+			if (AdminCentralPagination.exceededMaxPages(fullPagesRead, maxPages)) {
+				throw new IOException(
+						"Admin Central users fetch exceeded max pages (" + maxPages
+								+ "); aborting fetch so a partial list is not synced");
 			}
 			page++;
 		}
@@ -323,8 +337,11 @@ public class AdminCentralUserGroupBuilder extends AbstractUserGroupSource implem
 		int pageSize = config.getAdminCentralPageSize();
 		String sizeParam = config.getAdminCentralPageSizeParam();
 		String pageParam = config.getAdminCentralPageIndexParam();
+		int maxPages = config.getAdminCentralMaxPages();
 
-		int page = 0;
+		int page = AdminCentralPagination.FIRST_PAGE;
+		int fullPagesRead = 0;
+		String previousFingerprint = null;
 		while (true) {
 			String url = base;
 			if (pageSize > 0) {
@@ -336,21 +353,31 @@ public class AdminCentralUserGroupBuilder extends AbstractUserGroupSource implem
 			JsonNode arrNode = AdminCentralResponseParser.navigate(root, groupsArrayPath);
 			ArrayNode arr = AdminCentralResponseParser.asArray(arrNode);
 			if (arr == null || arr.size() == 0) {
-				if (page == 0 && arr == null) {
+				if (page == AdminCentralPagination.FIRST_PAGE && arr == null) {
 					LOG.warn(
 							"No group array found at JSON path \"{}\"; check ranger.usersync.admincentral.groups.array.path",
 							groupsArrayPath);
 				}
 				break;
 			}
+			String fingerprint = AdminCentralPagination.fingerprint(arr, groupNameField);
+			if (AdminCentralPagination.isRepeatedPage(previousFingerprint, fingerprint)) {
+				throw new IOException(
+						"Admin Central groups page " + page
+								+ " repeated the previous page; aborting fetch so a partial list is not synced");
+			}
+			previousFingerprint = fingerprint;
 			for (JsonNode g : arr) {
 				mergeGroup(g, groupNameField, membersField, userNameField, enabledField);
 			}
-			if (pageSize <= 0) {
+			if (AdminCentralPagination.isLastPage(arr, pageSize)) {
 				break;
 			}
-			if (arr.size() < pageSize) {
-				break;
+			fullPagesRead++;
+			if (AdminCentralPagination.exceededMaxPages(fullPagesRead, maxPages)) {
+				throw new IOException(
+						"Admin Central groups fetch exceeded max pages (" + maxPages
+								+ "); aborting fetch so a partial list is not synced");
 			}
 			page++;
 		}
