@@ -34,8 +34,6 @@
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <jackson.databind.version>2.20.1</jackson.databind.version>
-        <jackson.version>2.20.1</jackson.version>
     </properties>
     
     <dependencies>
@@ -46,17 +44,19 @@
             <version>${project.version}</version>
         </dependency>
         
-        <!-- Jackson for JSON processing -->
+        <!-- Jackson is provided by ranger-plugins-common / the admin webapp. -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-            <version>${jackson.databind.version}</version>
+            <version>${fasterxml.jackson.databind.version}</version>
+            <scope>provided</scope>
         </dependency>
         
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-core</artifactId>
-            <version>${jackson.version}</version>
+            <version>${fasterxml.jackson.version}</version>
+            <scope>provided</scope>
         </dependency>
         
         <!-- Logging -->
