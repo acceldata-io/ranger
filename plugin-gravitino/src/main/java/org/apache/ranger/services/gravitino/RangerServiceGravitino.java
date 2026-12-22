@@ -84,13 +84,10 @@ public class RangerServiceGravitino extends RangerBaseService {
         LOG.debug("==> RangerServiceGravitino.validateConfig() Service: {}", serviceName);
 
         if (configs != null) {
-            // Ensure password field exists (can be null for OAuth auth)
-            if (!configs.containsKey(HadoopConfigHolder.RANGER_LOGIN_PASSWORD)) {
-                configs.put(HadoopConfigHolder.RANGER_LOGIN_PASSWORD, null);
-            }
+            Map<String, String> lookupConfigs = copyConfigsForLookup(configs);
 
             try {
-                ret = GravitinoHttpClient.connectionTest(serviceName, configs);
+                ret = GravitinoHttpClient.connectionTest(serviceName, lookupConfigs);
             } catch (HadoopException he) {
                 LOG.error("Connection test failed for service: {}", serviceName, he);
                 throw he;
@@ -110,12 +107,10 @@ public class RangerServiceGravitino extends RangerBaseService {
         
         LOG.debug("==> RangerServiceGravitino.lookupResource() Context: {}", context);
 
-        if (configs != null && !configs.containsKey(HadoopConfigHolder.RANGER_LOGIN_PASSWORD)) {
-            configs.put(HadoopConfigHolder.RANGER_LOGIN_PASSWORD, null);
-        }
+        Map<String, String> lookupConfigs = copyConfigsForLookup(configs);
 
         try {
-            ret = GravitinoResourceManager.getGravitinoResources(serviceName, serviceType, configs, context);
+            ret = GravitinoResourceManager.getGravitinoResources(serviceName, serviceType, lookupConfigs, context);
         } catch (Exception e) {
             LOG.error("Resource lookup failed for service: {}", serviceName, e);
             throw e;
@@ -157,5 +152,26 @@ public class RangerServiceGravitino extends RangerBaseService {
      */
     private static boolean isGeneratedAllPolicy(String policyName) {
         return policyName != null && policyName.startsWith("all - ");
+    }
+
+    /**
+     * Copy caller configs and ensure the password key exists.
+     * Hadoop login treats a missing password as an error; OAuth configs
+     * omit it. The original map is left unchanged so unmodifiable or
+     * shared instances stay intact.
+     *
+     * @param configs service configs from Ranger; may be null
+     * @return a mutable copy, or null when {@code configs} is null
+     */
+    private static Map<String, String> copyConfigsForLookup(
+            final Map<String, String> configs) {
+        if (configs == null) {
+            return null;
+        }
+        Map<String, String> copy = new HashMap<>(configs);
+        if (!copy.containsKey(HadoopConfigHolder.RANGER_LOGIN_PASSWORD)) {
+            copy.put(HadoopConfigHolder.RANGER_LOGIN_PASSWORD, null);
+        }
+        return copy;
     }
 }
