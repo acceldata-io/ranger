@@ -19,6 +19,10 @@
 package org.apache.ranger.services.gravitino.client.auth;
 
 import java.net.HttpURLConnection;
+import java.util.function.Function;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Custom header auth derived from accessKey/secretKey env vars.
@@ -32,24 +36,46 @@ public final class AccessKeySecretKeyAuth implements GravitinoAuth {
      * Primary env var names (recommended for Helm charts).
      */
     public static final String ENV_ACCESS_KEY = "RANGER_GRAVITINO_ACCESS_KEY";
+    /** Primary secret-key env var. */
     public static final String ENV_SECRET_KEY = "RANGER_GRAVITINO_SECRET_KEY";
 
     /**
      * Backward/alternate env var names.
      */
     public static final String ENV_ACCESS_KEY_ALT = "GRAVITINO_ACCESS_KEY";
+    /** Alternate secret-key env var. */
     public static final String ENV_SECRET_KEY_ALT = "GRAVITINO_SECRET_KEY";
 
-    @Override
-    public void apply(HttpURLConnection conn) {
-        String accessKey = firstNonBlank(System.getenv(ENV_ACCESS_KEY), System.getenv(ENV_ACCESS_KEY_ALT));
-        if (accessKey == null) {
-            return;
-        }
+    /** Logger for this auth implementation. */
+    private static final Logger LOG =
+            LoggerFactory.getLogger(AccessKeySecretKeyAuth.class);
 
-        String secretKey = firstNonBlank(System.getenv(ENV_SECRET_KEY), System.getenv(ENV_SECRET_KEY_ALT));
-        if (secretKey == null) {
-            return;
+    /** Env lookup used to read the access and secret keys. */
+    private final Function<String, String> getenv;
+
+    /** Reads keys from the process environment. */
+    public AccessKeySecretKeyAuth() {
+        this(System::getenv);
+    }
+
+    /**
+     * @param getenvFn env var lookup; tests may supply a fixed map,
+     *     production uses {@link System#getenv(String)}
+     */
+    AccessKeySecretKeyAuth(final Function<String, String> getenvFn) {
+        this.getenv = getenvFn != null ? getenvFn : System::getenv;
+    }
+
+    @Override
+    public void apply(final HttpURLConnection conn) {
+        String accessKey = firstNonBlank(
+                getenv.apply(ENV_ACCESS_KEY), getenv.apply(ENV_ACCESS_KEY_ALT));
+        String secretKey = firstNonBlank(
+                getenv.apply(ENV_SECRET_KEY), getenv.apply(ENV_SECRET_KEY_ALT));
+        if (accessKey == null || secretKey == null) {
+            String message = missingKeysMessage(accessKey, secretKey);
+            LOG.error(message);
+            throw new IllegalStateException(message);
         }
 
         // Match header names used by the target service.
@@ -57,15 +83,37 @@ public final class AccessKeySecretKeyAuth implements GravitinoAuth {
         conn.setRequestProperty("secretKey", secretKey);
     }
 
-    private static String firstNonBlank(String a, String b) {
+    private static String missingKeysMessage(
+            final String accessKey, final String secretKey) {
+        String missing;
+        String verb;
+        if (accessKey == null && secretKey == null) {
+            missing = ENV_ACCESS_KEY + " and " + ENV_SECRET_KEY
+                    + " (or " + ENV_ACCESS_KEY_ALT + " and "
+                    + ENV_SECRET_KEY_ALT + ")";
+            verb = "are";
+        } else if (accessKey == null) {
+            missing = ENV_ACCESS_KEY + " (or " + ENV_ACCESS_KEY_ALT + ")";
+            verb = "is";
+        } else {
+            missing = ENV_SECRET_KEY + " (or " + ENV_SECRET_KEY_ALT + ")";
+            verb = "is";
+        }
+        return "AKSK auth is selected but " + missing + " " + verb
+                + " missing; refusing to send an unauthenticated"
+                + " Gravitino request";
+    }
+
+    private static String firstNonBlank(final String a, final String b) {
         String ta = trimToNull(a);
         return ta != null ? ta : trimToNull(b);
     }
 
-    private static String trimToNull(String v) {
-        if (v == null) return null;
+    private static String trimToNull(final String v) {
+        if (v == null) {
+            return null;
+        }
         String t = v.trim();
         return t.isEmpty() ? null : t;
     }
 }
-
