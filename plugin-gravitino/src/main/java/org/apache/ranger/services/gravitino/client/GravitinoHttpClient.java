@@ -28,6 +28,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
@@ -48,6 +49,8 @@ public class GravitinoHttpClient extends BaseClient implements GravitinoClient {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final int CONNECT_TIMEOUT_MS = 10000;
     private static final int READ_TIMEOUT_MS = 30000;
+    /** Buffer size used when draining leftover HTTP response bytes. */
+    private static final int DRAIN_BUFFER_SIZE = 4096;
     private static final String KEY_XSTORE_URL = "xstore.url";
     // TODO: remove gravitino.url fallback once legacy configs are dropped.
     private static final String KEY_GRAVITINO_URL = "gravitino.url";
@@ -84,25 +87,26 @@ public class GravitinoHttpClient extends BaseClient implements GravitinoClient {
             }
 
             URL url = new URL(baseUrl + "/api/metalakes");
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            conn.setReadTimeout(READ_TIMEOUT_MS);
-            conn.setRequestProperty("Content-Type", "application/json");
-            GravitinoAuthFactory.create(serviceName, configs).apply(conn);
-            logRequest(conn, url, "connectionTest");
+            HttpURLConnection conn = null;
+            try {
+                conn = openGetConnection(url);
+                GravitinoAuthFactory.create(serviceName, configs).apply(conn);
+                logRequest(conn, url, "connectionTest");
 
-            int code = conn.getResponseCode();
-            if (code >= 200 && code < 300) {
-                BaseClient.generateResponseDataMap(true, "Connection test successful",
-                        "Connection test successful", null, null, resp);
-            } else {
-                logNonSuccessResponse(conn, url, code, "connectionTest");
-                BaseClient.generateResponseDataMap(false, "Connection test failed (HTTP " + code + ")",
-                        "Connection test failed (HTTP " + code + ")", null, null, resp);
+                int code = conn.getResponseCode();
+                if (code >= 200 && code < 300) {
+                    BaseClient.generateResponseDataMap(true, "Connection test successful",
+                            "Connection test successful", null, null, resp);
+                } else {
+                    logNonSuccessResponse(conn, url, code, "connectionTest");
+                    BaseClient.generateResponseDataMap(false, "Connection test failed (HTTP " + code + ")",
+                            "Connection test failed (HTTP " + code + ")", null, null, resp);
+                }
+
+                return resp;
+            } finally {
+                closeConnection(conn);
             }
-
-            return resp;
         } catch (Exception e) {
             LOG.error("Connection test failed", e);
             HadoopException hE = new HadoopException(e.getMessage());
@@ -270,39 +274,38 @@ public class GravitinoHttpClient extends BaseClient implements GravitinoClient {
      * Execute HTTP request and parse identifiers from response.
      */
     private List<String> executeAndParseIdentifiers(URL url, String arrayField, String prefix) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-        conn.setRequestMethod("GET");
-        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        conn.setReadTimeout(READ_TIMEOUT_MS);
-        conn.setRequestProperty("Content-Type", "application/json");
+        HttpURLConnection conn = openGetConnection(url);
+        try {
+            auth.apply(conn);
+            logRequest(conn, url, "lookup");
 
-        auth.apply(conn);
-        logRequest(conn, url, "lookup");
-        
-        int code = conn.getResponseCode();
-        if (code < 200 || code >= 300) {
-            LOG.warn("Request to {} failed with status {}", url, code);
-            logNonSuccessResponse(conn, url, code, "lookup");
-            return Collections.emptyList();
-        }
-        
-        List<String> names = new ArrayList<>();
-        try (InputStream in = conn.getInputStream()) {
-            JsonNode root = MAPPER.readTree(in);
-            JsonNode arrayNode = root.get(arrayField);
-            
-            if (arrayNode != null && arrayNode.isArray()) {
-                for (JsonNode node : arrayNode) {
-                    String name = extractName(node);
-                    if (name != null && matchesPrefix(name, prefix)) {
-                        names.add(name);
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) {
+                LOG.warn("Request to {} failed with status {}", url, code);
+                logNonSuccessResponse(conn, url, code, "lookup");
+                return Collections.emptyList();
+            }
+
+            List<String> names = new ArrayList<>();
+            try (InputStream in = conn.getInputStream()) {
+                JsonNode root = MAPPER.readTree(in);
+                JsonNode arrayNode = root.get(arrayField);
+
+                if (arrayNode != null && arrayNode.isArray()) {
+                    for (JsonNode node : arrayNode) {
+                        String name = extractName(node);
+                        if (name != null && matchesPrefix(name, prefix)) {
+                            names.add(name);
+                        }
                     }
                 }
             }
+
+            LOG.debug("Listed {} items from {} (prefix: {})", names.size(), url, prefix);
+            return names;
+        } finally {
+            closeConnection(conn);
         }
-        
-        LOG.debug("Listed {} items from {} (prefix: {})", names.size(), url, prefix);
-        return names;
     }
     
     /**
@@ -310,78 +313,76 @@ public class GravitinoHttpClient extends BaseClient implements GravitinoClient {
      * { "table": { "name": "...", "columns": [ { "name": "...", ... }, ... ] } }
      */
     private List<String> executeAndParseColumns(URL url, String prefix) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-        conn.setRequestMethod("GET");
-        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        conn.setReadTimeout(READ_TIMEOUT_MS);
-        conn.setRequestProperty("Content-Type", "application/json");
+        HttpURLConnection conn = openGetConnection(url);
+        try {
+            auth.apply(conn);
+            logRequest(conn, url, "lookup");
 
-        auth.apply(conn);
-        logRequest(conn, url, "lookup");
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) {
+                LOG.warn("Request to {} failed with status {}", url, code);
+                logNonSuccessResponse(conn, url, code, "lookup");
+                return Collections.emptyList();
+            }
 
-        int code = conn.getResponseCode();
-        if (code < 200 || code >= 300) {
-            LOG.warn("Request to {} failed with status {}", url, code);
-            logNonSuccessResponse(conn, url, code, "lookup");
-            return Collections.emptyList();
-        }
+            List<String> names = new ArrayList<>();
+            try (InputStream in = conn.getInputStream()) {
+                JsonNode root = MAPPER.readTree(in);
+                JsonNode tableNode = root.get("table");
+                JsonNode columnsNode = tableNode != null ? tableNode.get("columns") : null;
 
-        List<String> names = new ArrayList<>();
-        try (InputStream in = conn.getInputStream()) {
-            JsonNode root = MAPPER.readTree(in);
-            JsonNode tableNode = root.get("table");
-            JsonNode columnsNode = tableNode != null ? tableNode.get("columns") : null;
-
-            if (columnsNode != null && columnsNode.isArray()) {
-                for (JsonNode node : columnsNode) {
-                    String name = extractName(node);
-                    if (name != null && matchesPrefix(name, prefix)) {
-                        names.add(name);
+                if (columnsNode != null && columnsNode.isArray()) {
+                    for (JsonNode node : columnsNode) {
+                        String name = extractName(node);
+                        if (name != null && matchesPrefix(name, prefix)) {
+                            names.add(name);
+                        }
                     }
                 }
             }
-        }
 
-        LOG.debug("Listed {} columns from {} (prefix: {})", names.size(), url, prefix);
-        return names;
+            LOG.debug("Listed {} columns from {} (prefix: {})", names.size(), url, prefix);
+            return names;
+        } finally {
+            closeConnection(conn);
+        }
     }
 
     /**
      * Parse version list from response.
      */
     private List<String> executeAndParseVersions(URL url, String prefix) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-        conn.setRequestMethod("GET");
-        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        conn.setReadTimeout(READ_TIMEOUT_MS);
-        conn.setRequestProperty("Content-Type", "application/json");
+        HttpURLConnection conn = openGetConnection(url);
+        try {
+            auth.apply(conn);
+            logRequest(conn, url, "lookup");
 
-        auth.apply(conn);
-        logRequest(conn, url, "lookup");
-        
-        int code = conn.getResponseCode();
-        if (code < 200 || code >= 300) {
-            LOG.warn("Request to {} failed with status {}", url, code);
-            logNonSuccessResponse(conn, url, code, "lookup");
-            return Collections.emptyList();
-        }
-        
-        List<String> versions = new ArrayList<>();
-        try (InputStream in = conn.getInputStream()) {
-            JsonNode root = MAPPER.readTree(in);
-            JsonNode arrayNode = root.get("versions");
-            
-            if (arrayNode != null && arrayNode.isArray()) {
-                for (JsonNode node : arrayNode) {
-                    String version = node.asText();
-                    if (version != null && matchesPrefix(version, prefix)) {
-                        versions.add(version);
+            int code = conn.getResponseCode();
+            if (code < 200 || code >= 300) {
+                LOG.warn("Request to {} failed with status {}", url, code);
+                logNonSuccessResponse(conn, url, code, "lookup");
+                return Collections.emptyList();
+            }
+
+            List<String> versions = new ArrayList<>();
+            try (InputStream in = conn.getInputStream()) {
+                JsonNode root = MAPPER.readTree(in);
+                JsonNode arrayNode = root.get("versions");
+
+                if (arrayNode != null && arrayNode.isArray()) {
+                    for (JsonNode node : arrayNode) {
+                        String version = node.asText();
+                        if (version != null && matchesPrefix(version, prefix)) {
+                            versions.add(version);
+                        }
                     }
                 }
             }
+
+            return versions;
+        } finally {
+            closeConnection(conn);
         }
-        
-        return versions;
     }
     
     /**
@@ -420,10 +421,11 @@ public class GravitinoHttpClient extends BaseClient implements GravitinoClient {
     }
 
     private static void logNonSuccessResponse(HttpURLConnection conn, URL url, int code, String context) {
+        // Drain the error stream so the socket can be reused.
+        String body = readErrorBody(conn, 2048);
         if (!LOG.isWarnEnabled()) {
             return;
         }
-        String body = readErrorBody(conn, 2048);
         Map<String, List<String>> headers = filterHeaders(conn.getHeaderFields());
         if (body == null || body.isEmpty()) {
             LOG.warn("Gravitino response [{}]: {} status={} headers={}", context, url, code, headers);
@@ -459,12 +461,70 @@ public class GravitinoHttpClient extends BaseClient implements GravitinoClient {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(errorStream, StandardCharsets.UTF_8))) {
             int read;
             char[] buffer = new char[256];
-            while ((read = reader.read(buffer)) != -1 && sb.length() < maxChars) {
-                sb.append(buffer, 0, Math.min(read, maxChars - sb.length()));
+            while ((read = reader.read(buffer)) != -1) {
+                if (sb.length() < maxChars) {
+                    sb.append(buffer, 0, Math.min(read, maxChars - sb.length()));
+                }
             }
         } catch (Exception e) {
             return "";
         }
         return sb.toString().replaceAll("\\s+", " ").trim();
+    }
+
+    /**
+     * Open a GET connection with the lookup timeouts.
+     *
+     * @param url request URL
+     * @return configured connection
+     * @throws IOException if the connection cannot be opened
+     */
+    private static HttpURLConnection openGetConnection(final URL url)
+            throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod("GET");
+        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        conn.setReadTimeout(READ_TIMEOUT_MS);
+        conn.setRequestProperty("Content-Type", "application/json");
+        return conn;
+    }
+
+    /**
+     * Drain leftover response bytes, then release the connection.
+     * Keep-alive reuse requires the response stream to be fully consumed.
+     *
+     * @param conn connection to close; ignored when null
+     */
+    private static void closeConnection(final HttpURLConnection conn) {
+        if (conn == null) {
+            return;
+        }
+        drainQuietly(conn.getErrorStream());
+        try {
+            drainQuietly(conn.getInputStream());
+        } catch (IOException ignored) {
+            // Failure responses throw when the body is on the error stream.
+        }
+        conn.disconnect();
+    }
+
+    /**
+     * Read and discard any remaining bytes on {@code in}.
+     *
+     * @param in stream to drain; ignored when null
+     */
+    private static void drainQuietly(final InputStream in) {
+        if (in == null) {
+            return;
+        }
+        byte[] buf = new byte[DRAIN_BUFFER_SIZE];
+        try (InputStream stream = in) {
+            int n;
+            do {
+                n = stream.read(buf);
+            } while (n >= 0);
+        } catch (IOException ignored) {
+            // Best-effort drain; disconnect still runs.
+        }
     }
 }
