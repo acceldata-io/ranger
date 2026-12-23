@@ -17,33 +17,23 @@
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
-    <artifactId>ranger-clickhouse-plugin</artifactId>
-    <name>ClickHouse Security Plugin</name>
-    <description>Ranger service implementation (Test Connection / resource lookup) for ClickHouse</description>
-    <packaging>jar</packaging>
-    <properties>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <!-- GA release from Maven Central. Used only for read-only SELECTs (Test Connection / lookup).
-             0.11.x is newer but adds ZSTD native libs to the -all jar; not validated inside Admin's plugin classloader. -->
-        <clickhouse.jdbc.version>0.10.0</clickhouse.jdbc.version>
-    </properties>
     <parent>
         <groupId>org.apache.ranger</groupId>
         <artifactId>ranger</artifactId>
         <version>2.9.0.3.4.3.1-SNAPSHOT</version>
         <relativePath>..</relativePath>
     </parent>
+    <artifactId>ranger-clickhouse-plugin</artifactId>
+    <packaging>jar</packaging>
+    <name>ClickHouse Security Plugin</name>
+    <description>Ranger service implementation (Test Connection / resource lookup) for ClickHouse</description>
+    <properties>
+        <!-- GA release from Maven Central. Used only for read-only SELECTs (Test Connection / lookup).
+             0.11.x is newer but adds ZSTD native libs to the -all jar; not validated inside Admin's plugin classloader. -->
+        <clickhouse.jdbc.version>0.10.0</clickhouse.jdbc.version>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
     <dependencies>
-        <dependency>
-            <groupId>org.apache.ranger</groupId>
-            <artifactId>ranger-plugins-common</artifactId>
-            <version>${project.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>org.apache.ranger</groupId>
-            <artifactId>ranger-plugins-audit</artifactId>
-            <version>${project.version}</version>
-        </dependency>
         <!-- Self-contained (shaded) JDBC driver, bundled with the plugin so Admin can load it. -->
         <dependency>
             <groupId>com.clickhouse</groupId>
@@ -56,6 +46,16 @@
                     <artifactId>*</artifactId>
                 </exclusion>
             </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.ranger</groupId>
+            <artifactId>ranger-plugins-audit</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.ranger</groupId>
+            <artifactId>ranger-plugins-common</artifactId>
+            <version>${project.version}</version>
         </dependency>
     </dependencies>
 </project>
