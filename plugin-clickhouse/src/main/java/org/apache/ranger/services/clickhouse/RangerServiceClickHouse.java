@@ -17,11 +17,6 @@
 
 package org.apache.ranger.services.clickhouse;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-
 import org.apache.ranger.plugin.client.HadoopException;
 import org.apache.ranger.plugin.model.RangerService;
 import org.apache.ranger.plugin.model.RangerServiceDef;
@@ -30,6 +25,11 @@ import org.apache.ranger.plugin.service.ResourceLookupContext;
 import org.apache.ranger.services.clickhouse.client.ClickHouseResourceMgr;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Ranger Admin side service implementation for ClickHouse: Test Connection and
