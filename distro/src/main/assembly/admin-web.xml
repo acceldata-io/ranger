@@ -82,6 +82,9 @@
           <include>org.apache.thrift:libthrift:jar:${libthrift.version}</include>
           <include>com.google.guava:guava:jar:${guava.version}</include>
           <include>com.google.guava:failureaccess:jar:1.0.1</include>
+          <include>org.apache.hive:hive-standalone-metastore-common:jar:${hive.version}</include>
+          <include>org.apache.httpcomponents.client5:httpclient5:jar:${httpcomponents5.client.version}</include>
+          <include>org.apache.httpcomponents.core5:httpcore5:jar:${httpcomponents5.core.version}</include>
         </includes>
       </binaries>
     </moduleSet>

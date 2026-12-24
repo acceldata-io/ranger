@@ -30,9 +30,23 @@
         <skipJSTests>false</skipJSTests>
     </properties>
     <dependencies>
+        <!-- Hive 4 Test Connection loads HiveMetaStoreClient from this jar.
+             RMS HMS polling also uses it. Transitive Hive deps are excluded;
+             HttpClient 5 is declared separately to match Hive ODP-8157. -->
+        <dependency>
+            <groupId>org.apache.hive</groupId>
+            <artifactId>hive-standalone-metastore-common</artifactId>
+            <version>${hive.version}</version>
+            <scope>runtime</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
         <!-- RMS HMS polling uses reflection to load Hive Metastore classes.
-             Build with -Prms to bundle them, or manually add to WEB-INF/lib:
-               hive-standalone-metastore-common-{version}.jar
+             Build with -Prms to bundle libfb303, or manually add to WEB-INF/lib:
                libfb303-0.9.3.jar -->
         <dependency>
             <groupId>org.antlr</groupId>
@@ -853,6 +867,17 @@
             <artifactId>httpcore-nio</artifactId>
             <version>${httpcomponents.httpcore.version}</version>
         </dependency>
+        <!-- ODP-9251 Add HttpComponents 5.x for compatibility with ODP-8157 Hive libthrift upgrade from 0.16.0 to 0.24.0 -->
+        <dependency>
+            <groupId>org.apache.httpcomponents.client5</groupId>
+            <artifactId>httpclient5</artifactId>
+            <version>${httpcomponents5.client.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.httpcomponents.core5</groupId>
+            <artifactId>httpcore5</artifactId>
+            <version>${httpcomponents5.core.version}</version>
+        </dependency>
         <dependency>
             <groupId>com.amazonaws</groupId>
             <artifactId>aws-java-sdk-logs</artifactId>
@@ -1412,18 +1437,6 @@
                 <activeByDefault>false</activeByDefault>
             </activation>
             <dependencies>
-                <dependency>
-                    <groupId>org.apache.hive</groupId>
-                    <artifactId>hive-standalone-metastore-common</artifactId>
-                    <version>${hive.version}</version>
-                    <scope>runtime</scope>
-                    <exclusions>
-                        <exclusion>
-                            <groupId>*</groupId>
-                            <artifactId>*</artifactId>
-                        </exclusion>
-                    </exclusions>
-                </dependency>
                 <dependency>
                     <groupId>org.apache.thrift</groupId>
                     <artifactId>libfb303</artifactId>
