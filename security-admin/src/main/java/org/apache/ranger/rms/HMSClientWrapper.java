@@ -44,7 +44,6 @@ import java.util.List;
  * At runtime, ensure these JARs are in the classpath:
  * - hive-standalone-metastore-common (contains ThriftHiveMetastore API)
  * - libthrift (Thrift transport/protocol)
- * - libfb303 (Thrift fb303 base)
  */
 public class HMSClientWrapper implements AutoCloseable {
     private static final Logger LOG = LoggerFactory.getLogger(HMSClientWrapper.class);
