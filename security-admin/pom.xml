@@ -45,9 +45,6 @@
                 </exclusion>
             </exclusions>
         </dependency>
-        <!-- RMS HMS polling uses reflection to load Hive Metastore classes.
-             Build with -Prms to bundle libfb303, or manually add to WEB-INF/lib:
-               libfb303-0.9.3.jar -->
         <dependency>
             <groupId>org.antlr</groupId>
             <artifactId>antlr-runtime</artifactId>
@@ -1429,21 +1426,4 @@
             </plugin>
         </plugins>
     </build>
-
-    <profiles>
-        <profile>
-            <id>rms</id>
-            <activation>
-                <activeByDefault>false</activeByDefault>
-            </activation>
-            <dependencies>
-                <dependency>
-                    <groupId>org.apache.thrift</groupId>
-                    <artifactId>libfb303</artifactId>
-                    <version>0.9.3</version>
-                    <scope>runtime</scope>
-                </dependency>
-            </dependencies>
-        </profile>
-    </profiles>
 </project>
