@@ -308,6 +308,10 @@ public class UserGroupSyncConfig  {
 	public static final String UGSYNC_SYNC_SOURCE_VALIDATION_ENABLED = "ranger.usersync.syncsource.validation.enabled";
 	private static final boolean DEFAULT_UGSYNC_SYNC_SOURCE_VALIDATION_ENABLED = true;
 
+	/** When true, hidden (soft-deleted) users/groups are made visible again if they are present in the sync source. */
+	public static final String UGSYNC_RESTORE_VISIBILITY_ENABLED = "ranger.usersync.restore.visibility.enabled";
+	private static final boolean DEFAULT_UGSYNC_RESTORE_VISIBILITY_ENABLED = false;
+
 	private static final String ADMIN_CENTRAL_BASE_URL = "ranger.usersync.admincentral.base.url";
 	private static final String ADMIN_CENTRAL_USERS_PATH = "ranger.usersync.admincentral.users.path";
 	private static final String DEFAULT_ADMIN_CENTRAL_USERS_PATH = "/xdp-cp-service/api/users";
@@ -1504,6 +1508,15 @@ public class UserGroupSyncConfig  {
 			isSyncSourceValidationEnabled = Boolean.parseBoolean(val);
 		}
 		return isSyncSourceValidationEnabled;
+	}
+
+	public boolean isRestoreVisibilityEnabled() {
+		boolean isRestoreVisibilityEnabled = DEFAULT_UGSYNC_RESTORE_VISIBILITY_ENABLED;
+		String val = StringUtils.trimToEmpty(prop.getProperty(UGSYNC_RESTORE_VISIBILITY_ENABLED));
+		if (StringUtils.isNotEmpty(val)) {
+			isRestoreVisibilityEnabled = Boolean.parseBoolean(val);
+		}
+		return isRestoreVisibilityEnabled;
 	}
 
 	public String getForceSyncTriggerFile() {

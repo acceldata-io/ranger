@@ -73,4 +73,9 @@
 		<name>ranger.usersync.dest.ranger.session.cookie.name</name>
 		<value>RANGERADMINSESSIONID</value>
 	</property>
+	<property>
+		<name>ranger.usersync.restore.visibility.enabled</name>
+		<value>false</value>
+		<description>If true, hidden (soft-deleted) users and groups are made visible again when they are present in the sync source. This also reverses a manual hide done in Ranger Admin.</description>
+	</property>
 </configuration>

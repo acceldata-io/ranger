@@ -126,6 +126,7 @@ public class PolicyMgrUserGroupBuilder extends AbstractUserGroupSource implement
 	private String ldapUrl;
 	private boolean isUserSyncNameValidationEnabled = false;
 	private boolean isSyncSourceValidationEnabled = false;
+	private boolean isRestoreVisibilityEnabled = false;
 
 	private String authenticationType = null;
 	String principal;
@@ -181,6 +182,7 @@ public class PolicyMgrUserGroupBuilder extends AbstractUserGroupSource implement
 	synchronized public void init() throws Throwable {
 		isUserSyncNameValidationEnabled = config.isUserSyncNameValidationEnabled();
 		isSyncSourceValidationEnabled = config.isSyncSourceValidationEnabled();
+		isRestoreVisibilityEnabled = config.isRestoreVisibilityEnabled();
 		recordsToPullPerCall = config.getMaxRecordsPerAPICall();
 		policyMgrBaseUrl = config.getPolicyManagerBaseURL();
 		isMockRun = config.isMockRunEnabled();
@@ -676,14 +678,16 @@ public class PolicyMgrUserGroupBuilder extends AbstractUserGroupSource implement
 				Map<String, String> curGroupAttrs  = curGroup.getOtherAttrsMap();
 				String curGroupDN                  = MapUtils.isEmpty(curGroupAttrs) ? groupName : curGroupAttrs.get(UgsyncCommonConstants.FULL_NAME);
 				String newSyncSource               = newGroupAttrs.get(UgsyncCommonConstants.SYNC_SOURCE);
-				boolean needsVisibilityRestore     = isHidden(curGroup.getIsVisible());
+				boolean needsVisibilityRestore     = isRestoreVisibilityEnabled && isHidden(curGroup.getIsVisible());
 
 				if (isStartupFlag && !isSyncSourceValidationEnabled && (!StringUtils.equalsIgnoreCase(curSyncSource, newSyncSource))) {
 					if (LOG.isDebugEnabled()) {
 						LOG.debug("[" + groupName + "]: SyncSource updated to " + newSyncSource + ", previous value: " + curSyncSource);
 					}
 					curGroup = setOtherAttributes(curGroup, newSyncSource, newGroupAttrs, newGroupAttrsStr);
-					restoreVisibility(curGroup, groupName);
+					if (needsVisibilityRestore) {
+						restoreVisibility(curGroup, groupName);
+					}
 					deltaGroups.put(groupName, curGroup);
 					noOfModifiedGroups++;
 					groupNameMap.put(groupDN, groupName);
@@ -709,7 +713,9 @@ public class PolicyMgrUserGroupBuilder extends AbstractUserGroupSource implement
 							}
 						}
 						curGroup = setOtherAttributes(curGroup, newSyncSource, newGroupAttrs, newGroupAttrsStr);
-						restoreVisibility(curGroup, groupName);
+						if (needsVisibilityRestore) {
+							restoreVisibility(curGroup, groupName);
+						}
 						deltaGroups.put(groupName, curGroup);
 						noOfModifiedGroups++;
 						groupNameMap.put(groupDN, groupName);
@@ -780,14 +786,16 @@ public class PolicyMgrUserGroupBuilder extends AbstractUserGroupSource implement
 				Map<String, String> curUserAttrs = curUser.getOtherAttrsMap();
 				String curUserDN                 = MapUtils.isEmpty(curUserAttrs) ? userName : curUserAttrs.get(UgsyncCommonConstants.FULL_NAME);
 				String newSyncSource             = newUserAttrs.get(UgsyncCommonConstants.SYNC_SOURCE);
-				boolean needsVisibilityRestore   = isHidden(curUser.getIsVisible());
+				boolean needsVisibilityRestore   = isRestoreVisibilityEnabled && isHidden(curUser.getIsVisible());
 				if (isStartupFlag && !isSyncSourceValidationEnabled && (!StringUtils.equalsIgnoreCase(curSyncSource, newSyncSource))) {
 					if (LOG.isDebugEnabled()) {
 						LOG.debug("[" + userName + "]: SyncSource updated to " + newSyncSource + ", previous value: " + curSyncSource);
 					}
 					curUser = setOtherAttributes(curUser, newSyncSource, newUserAttrs, newUserAttrsStr);
 					curUser.setUserSource(SOURCE_EXTERNAL);
-					restoreVisibility(curUser, userName);
+					if (needsVisibilityRestore) {
+						restoreVisibility(curUser, userName);
+					}
 					deltaUsers.put(userName, curUser);
 					noOfModifiedUsers++;
 					userNameMap.put(userDN, userName);
@@ -814,7 +822,9 @@ public class PolicyMgrUserGroupBuilder extends AbstractUserGroupSource implement
 						}
 						curUser = setOtherAttributes(curUser, newSyncSource, newUserAttrs, newUserAttrsStr);
 						curUser.setUserSource(SOURCE_EXTERNAL);
-						restoreVisibility(curUser, userName);
+						if (needsVisibilityRestore) {
+							restoreVisibility(curUser, userName);
+						}
 						deltaUsers.put(userName, curUser);
 						noOfModifiedUsers++;
 						userNameMap.put(userDN, userName);
@@ -1982,6 +1992,11 @@ public class PolicyMgrUserGroupBuilder extends AbstractUserGroupSource implement
 	protected void setUserSyncNameValidationEnabled(String isNameValidationEnabled) {
 		config.setProperty(UserGroupSyncConfig.UGSYNC_NAME_VALIDATION_ENABLED, isNameValidationEnabled);
 		this.isUserSyncNameValidationEnabled = config.isUserSyncNameValidationEnabled();
+	}
+
+	//Only for testing purpose
+	protected void setRestoreVisibilityEnabled(boolean isRestoreVisibilityEnabled) {
+		this.isRestoreVisibilityEnabled = isRestoreVisibilityEnabled;
 	}
 
 	// Only for testing purpose
