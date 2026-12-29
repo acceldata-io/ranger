@@ -342,12 +342,12 @@
                 <module>ranger-tools</module>
                 <module>plugin-schema-registry</module>
                 <module>plugin-trino</module>
+                <module>unixauthpam</module>
+                <module>unixauthnative</module>
                 <!--
                    'distro' should be the last module. If a module gets inserted after
                    ranger-elasticsearch-plugin-shim, make sure to update dependency in distro/pom.xml
                 -->
-                <module>unixauthpam</module>
-                <module>unixauthnative</module>
                 <module>distro</module>
             </modules>
         </profile>
@@ -810,6 +810,12 @@
                 </plugins>
             </build>
         </profile>
+        <profile>
+            <id>gravitino</id>
+            <modules>
+                <module>plugin-gravitino</module>
+            </modules>
+        </profile>
     </profiles>
     <distributionManagement>
         <repository>
@@ -865,7 +871,7 @@
             <enabled>true</enabled>
           </snapshots>
         </repository>
-    	<repository>
+        <repository>
             <id>jetbrains-pty4j</id>
             <name>jetbrains-intellij-dependencies</name>
             <url>https://packages.jetbrains.team/maven/p/ij/intellij-dependencies</url>

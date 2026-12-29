@@ -19,8 +19,12 @@
 
 package org.apache.ranger.plugin.store;
 
+import java.io.File;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -49,7 +53,8 @@ public class EmbeddedServiceDefsUtil {
 	private static final Logger LOG = LoggerFactory.getLogger(EmbeddedServiceDefsUtil.class);
 
 
-	public static final String DEFAULT_BOOTSTRAP_SERVICEDEF_LIST = "tag,gds,hdfs,hbase,hive,kms,knox,storm,yarn,kafka,solr,atlas,nifi,nifi-registry,sqoop,kylin,elasticsearch,presto,trino,ozone,kudu,schema-registry,nestedstructure,s3,gcs,abfs,airflow,yunikorn,polaris,mlflow,clickhouse";
+	// following servicedef list should be reviewed/updated whenever a new embedded service-def is added
+	public static final String DEFAULT_BOOTSTRAP_SERVICEDEF_LIST = "tag,gds,hdfs,hbase,hive,kms,knox,storm,yarn,kafka,solr,atlas,nifi,nifi-registry,sqoop,kylin,elasticsearch,presto,trino,ozone,kudu,schema-registry,nestedstructure,s3,gcs,abfs,airflow,yunikorn,polaris,mlflow,clickhouse,xstore";
 	private static final String PROPERTY_SUPPORTED_SERVICE_DEFS = "ranger.supportedcomponents";
 	private Set<String> supportedServiceDefs;
 	public static final String EMBEDDED_SERVICEDEF_TAG_NAME  = "tag";
@@ -84,7 +89,7 @@ public class EmbeddedServiceDefsUtil {
 	public static final String EMBEDDED_SERVICEDEF_POLARIS_NAME = "polaris";
 	public static final String EMBEDDED_SERVICEDEF_MLFLOW_NAME  = "mlflow";
 	public static final String EMBEDDED_SERVICEDEF_CLICKHOUSE_NAME = "clickhouse";
-
+	public static final String EMBEDDED_SERVICEDEF_XSTORE_NAME  = "xstore";
 	public static final String PROPERTY_CREATE_EMBEDDED_SERVICE_DEFS = "ranger.service.store.create.embedded.service-defs";
 
 	public static final String HDFS_IMPL_CLASS_NAME  = "org.apache.ranger.services.hdfs.RangerServiceHdfs";
@@ -106,6 +111,7 @@ public class EmbeddedServiceDefsUtil {
 	public static final String GCS_IMPL_CLASS_NAME   = "org.apache.ranger.services.gcs.RangerServiceGCS";
 	public static final String ABFS_IMPL_CLASS_NAME  = "org.apache.ranger.services.abfs.RangerServiceABFS";
 	public static final String MLFLOW_IMPL_CLASS_NAME = "org.apache.ranger.services.mlflow.RangerServiceMlflow";
+	public static final String XSTORE_IMPL_CLASS_NAME = "org.apache.ranger.services.xstore.RangerServiceXstore";
 
 	private static EmbeddedServiceDefsUtil instance = new EmbeddedServiceDefsUtil();
 
@@ -140,6 +146,7 @@ public class EmbeddedServiceDefsUtil {
 	private RangerServiceDef mlflowServiceDef;
 	private RangerServiceDef clickhouseServiceDef;
 	private RangerServiceDef gcsServiceDef;
+	private RangerServiceDef xstoreServiceDef;
 	private RangerServiceDef tagServiceDef;
 	private RangerServiceDef gdsServiceDef;
 
@@ -195,6 +202,7 @@ public class EmbeddedServiceDefsUtil {
 			mlflowServiceDef = getOrCreateServiceDef(store, EMBEDDED_SERVICEDEF_MLFLOW_NAME);
 			clickhouseServiceDef = getOrCreateServiceDef(store, EMBEDDED_SERVICEDEF_CLICKHOUSE_NAME);
 			gcsServiceDef = getOrCreateServiceDef(store, EMBEDDED_SERVICEDEF_GCS_NAME);
+			xstoreServiceDef = getOrCreateServiceDef(store, EMBEDDED_SERVICEDEF_XSTORE_NAME);
 			tagServiceDef = getOrCreateServiceDef(store, EMBEDDED_SERVICEDEF_TAG_NAME);
 			gdsServiceDef = getOrCreateServiceDef(store, EMBEDDED_SERVICEDEF_GDS_NAME);
 
@@ -307,6 +315,8 @@ public class EmbeddedServiceDefsUtil {
 
 	public long getGcsServiceDefId() { return getId(gcsServiceDef); }
 
+	public long getXstoreServiceDefId() { return getId(xstoreServiceDef); }
+
 	public RangerServiceDef getEmbeddedServiceDef(String defType) throws Exception {
 		RangerServiceDef serviceDef=null;
 		if(StringUtils.isNotEmpty(defType)){
@@ -340,7 +350,7 @@ public class EmbeddedServiceDefsUtil {
 		boolean createServiceDef = (CollectionUtils.isEmpty(supportedServiceDefs) || supportedServiceDefs.contains(serviceDefName));
 		try {
 			ret = store.getServiceDefByName(serviceDefName);
-			if(ret == null && createEmbeddedServiceDefs && createServiceDef) {
+			if(ret == null && createEmbeddedServiceDefs && createServiceDef && isPluginAvailable(store, serviceDefName)) {
 				ret = ServiceDefUtil.normalize(loadEmbeddedServiceDef(serviceDefName));
 
 				LOG.info("creating embedded service-def " + serviceDefName);
@@ -365,6 +375,56 @@ public class EmbeddedServiceDefsUtil {
 		}
 
 		return ret;
+	}
+
+	/**
+	 * The xstore plugin is packaged only when built with the 'gravitino' Maven profile. Without it, the
+	 * service-def would show up in Ranger Admin as a service type that has no working implementation.
+	 */
+	private boolean isPluginAvailable(ServiceStore store, String serviceDefName) {
+		if (!EMBEDDED_SERVICEDEF_XSTORE_NAME.equals(serviceDefName)) {
+			return true;
+		}
+
+		boolean ret = isPluginClassAvailable(serviceDefName, XSTORE_IMPL_CLASS_NAME, store.getClass().getClassLoader());
+
+		if (!ret) {
+			LOG.info("skipping creation of embedded service-def " + serviceDefName + ": plugin class " + XSTORE_IMPL_CLASS_NAME + " not found");
+		}
+
+		return ret;
+	}
+
+	/**
+	 * Plugin jars are not in the classpath of Ranger Admin; they are in directory ranger-plugins/{serviceType}, and are
+	 * loaded by ServiceMgr with a dedicated classloader. Hence a plain Class.forName() will not find plugin classes.
+	 */
+	static boolean isPluginClassAvailable(String serviceType, String className, ClassLoader parent) {
+		List<URL> pluginFiles = new ArrayList<>();
+
+		try {
+			URL pluginDir = parent.getResource("ranger-plugins/" + serviceType);
+
+			if (pluginDir != null && "file".equals(pluginDir.getProtocol())) {
+				File[] files = new File(pluginDir.toURI()).listFiles();
+
+				if (files != null) {
+					for (File file : files) {
+						pluginFiles.add(file.toURI().toURL());
+					}
+				}
+			}
+
+			try (URLClassLoader pluginClassLoader = new URLClassLoader(pluginFiles.toArray(new URL[0]), parent)) {
+				Class.forName(className, false, pluginClassLoader);
+			}
+
+			return true;
+		} catch (Exception | LinkageError excp) {
+			LOG.debug("plugin class {} not available for service-type {}", className, serviceType, excp);
+
+			return false;
+		}
 	}
 
 	private RangerServiceDef loadEmbeddedServiceDef(String serviceType) throws Exception {
