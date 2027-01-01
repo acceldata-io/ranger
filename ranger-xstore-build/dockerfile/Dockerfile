@@ -108,6 +108,16 @@ RUN curl -s -f -L -o /usr/share/java/postgresql.jar https://sonatype.nexus.accel
     curl -s -f -L -o /usr/share/java/mysql-connector.jar https://sonatype.nexus.acceldata.tech/repository/maven-public/mysql/mysql-connector-java/8.0.28/mysql-connector-java-8.0.28.jar && \
     curl -s -f -L -o ${RANGER_HOME}/admin/ews/webapp/WEB-INF/lib/log4jdbc-1.2.jar https://sonatype.nexus.acceldata.tech/repository/maven-public/com/googlecode/log4jdbc/log4jdbc/1.2/log4jdbc-1.2.jar
 
+# xObserve jmxtrans agent, used by both Ranger Admin and UserSync. The build context must hold
+# exactly one jmx/jmxtrans-agent-*.jar (staged by the pipeline from Release Hub). Dormant until the
+# ranger chart adds -javaagent; the collector XML is mounted from the chart, never baked in.
+# World-readable, so it also works with an arbitrary UID.
+COPY jmx/ /opt/jmx/
+RUN set -- /opt/jmx/jmxtrans-agent-*.jar && \
+    if [ "$#" -ne 1 ] || [ ! -s "$1" ]; then echo "expected one jmxtrans-agent-*.jar in jmx/, got: $*" >&2; exit 1; fi && \
+    ln -s "$1" /opt/jmx/jmxtrans-agent.jar && \
+    chmod 755 /opt/jmx && chmod 644 "$1"
+
 # Arbitrary-UID support (e.g. OpenShift restricted-v2): the container may run as a random UID with
 # group 0 instead of the ranger user. Give group 0 the same access as the owner on everything the
 # entrypoint and setup scripts execute or write. Ownership stays ranger:ranger, so running as the
